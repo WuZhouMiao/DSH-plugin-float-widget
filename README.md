@@ -2,6 +2,12 @@
 
 DeepSeek Harness（DSH）的 Windows 桌面悬浮小窗插件。WinForms 单 exe，无第三方运行时依赖。
 
+| 小窗对话 | 审批弹窗 | 提问弹窗 |
+| :---: | :---: | :---: |
+| ![小窗对话与运行进度](docs/images/chat.png) | ![权限审批](docs/images/approval.png) | ![模型提问](docs/images/question.png) |
+
+<sub>图中为演示数据。</sub>
+
 ## 功能
 
 - **小窗对话**：选择会话与模型直接发消息；下拉列表显示模型评分与输入/输出价格；会话运行时显示进度条。
