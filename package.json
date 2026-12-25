@@ -1,7 +1,20 @@
 {
   "name": "dsh-plugin-float-widget",
-  "version": "1.0.0",
-  "private": true,
+  "version": "1.0.1",
+  "author": "WuZhouMiao",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/WuZhouMiao/DSH-plugin-float-widget.git"
+  },
+  "homepage": "https://github.com/WuZhouMiao/DSH-plugin-float-widget#readme",
+  "bugs": "https://github.com/WuZhouMiao/DSH-plugin-float-widget/issues",
+  "os": [
+    "win32"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "description": "DSH 桌面悬浮小窗：可置顶常驻或随时收起/关闭；拖动到屏幕边缘自动吸附、可按位置锁定；任务需要许可或回答时自动弹出；平时可在小窗里选择会话与模型对话，在模型列表显示评分与输入/输出价格，实时查看任务运行进度，可自定义聊天背景，可用滑条调节窗口透明度与毛玻璃强度。",
   "license": "MIT",
   "engines": {

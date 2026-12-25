@@ -26,7 +26,11 @@ DeepSeek Harness（DSH）的 Windows 桌面悬浮小窗插件。WinForms 单 exe
 
 ## 安装
 
-**使用发布包（推荐）**
+**从 npm 安装（推荐）**
+
+在 DSH 的 Plugins 页面选择安装插件，填入包名 `dsh-plugin-float-widget`，安装后启用，必要时重启 DSH。
+
+**使用发布包**
 
 1. 从 Releases 下载 `dsh-plugin-float-widget-<版本>.zip` 并解压。
 2. 在 DSH 的 Plugins 页面选择安装本地插件，填入解压出的 `dsh-float-widget` 文件夹绝对路径。
@@ -50,13 +54,19 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 
 ### 自定义数据来源
 
-在侧边栏「悬浮窗」页面填写 http/https 链接，留空使用默认来源。链接需返回：
+在侧边栏「悬浮窗」页面填写 http/https 链接，留空使用默认来源。价格链接和评分链接可以分别填写，支持：
+
+- `tokendealhub.com`（仅首页列出的模型）、`apiprice.app`（只有价格）、`price.ailatest.org`、`aihot.news/leaderboard/prices`
+- 网页源码中直接带表格的页面：表头有「模型」列，以及「输入 / 输出 / 评分」中至少一列
+- JSON 接口，格式如下
 
 ```json
 {"models":[{"id":"model-id","score":{"value":60},"price":{"input":1.0,"output":4.0}}]}
 ```
 
-价格单位为 ¥/百万 tokens，按模型 `id` 匹配。自定义链接中缺失的数据显示「暂无」。
+按模型名匹配（忽略大小写、空格与标点差异）。价格按每百万 tokens 显示，币种跟随来源（`¥` 或 `$`，不做汇率换算）；JSON 中用 `"currency":"USD"` 标明美元。评分沿用来源自身的量纲，不同网站之间不可比较。缺失的数据显示「暂无」。
+
+靠浏览器脚本加载数据、用卡片或图片展示价格、需要登录或人机验证的网站无法读取。第三方网站改版后解析可能失效。
 
 ## 数据与隐私
 

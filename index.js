@@ -37,6 +37,7 @@ const MODEL_CATALOG_TIMEOUT_MS = 3500;
 const MODEL_METADATA_URL = 'https://api.lumdatech.com/api/v1/models';
 const MODEL_METADATA_TTL_MS = 10 * 60 * 1000;
 const MODEL_METADATA_TIMEOUT_MS = 3500;
+const CUSTOM_SOURCE_TIMEOUT_MS = 10000;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function removeBackgroundFiles() {
@@ -102,10 +103,116 @@ function normalizeModelMetadata(raw) {
         source: typeof item.score?.source === 'string' ? item.score.source : null,
         date: typeof item.score?.date === 'string' ? item.score.date : null,
       },
-      price: (input === null && output === null) ? null : { input, output },
+      price: (input === null && output === null) ? null : { input, output, ...(item.price?.currency === 'USD' ? { currency: 'USD' } : {}) },
     });
   }
   return map;
+}
+
+// 不同站点对同一模型的写法不同（vendor/claude-opus-5.6、Claude Opus 5.6、claude-opus-5-6），统一后再匹配。
+function modelKey(id) {
+  return String(id ?? '').toLowerCase().replace(/\([^)]*\)/g, '').trim().replace(/^.*\//, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+}
+
+function findModelMetadata(map, id) {
+  const exact = map.get(id);
+  if (exact) return exact;
+  const key = modelKey(id);
+  for (const [other, meta] of map) if (modelKey(other) === key) return meta;
+  return null;
+}
+
+// apiprice.app 的 /data/prices.json：同一模型有多个渠道，优先国内官方价，其次国际官方价，最后 OpenRouter。
+function parseApiPrice(raw) {
+  const channels = ['official_cn', 'official_intl'];
+  const rank = (row) => (row.retired ? 10 : 0) + (channels.includes(row.channel) ? channels.indexOf(row.channel) : channels.length);
+  const models = new Map();
+  for (const row of [...(raw?.prices ?? [])].sort((a, b) => rank(a) - rank(b))) {
+    if (!row?.model_id || models.has(row.model_id)) continue;
+    if (toFiniteNumber(row.input_per_1m) === null && toFiniteNumber(row.output_per_1m) === null) continue;
+    models.set(row.model_id, { id: row.model_id, price: { input: row.input_per_1m, output: row.output_per_1m, currency: row.currency } });
+  }
+  return normalizeModelMetadata([...models.values()]);
+}
+
+// price.ailatest.org：价格来自 /api/models（美元），评分来自 /api/arena-all 的文本总榜。
+function parseAiLatest(prices, arena) {
+  const models = new Map();
+  for (const row of prices?.rows ?? []) {
+    const key = modelKey(row?.id);
+    if (key && !models.has(key)) models.set(key, { id: key, price: { input: row.i, output: row.o, currency: 'USD' } });
+  }
+  const board = arena?.boards?.['text/overall'];
+  for (const row of board?.rows ?? []) {
+    const key = modelKey(row?.m);
+    if (!key) continue;
+    const entry = models.get(key) ?? { id: key };
+    entry.score ??= { value: row.s, source: 'Arena', date: board.date };
+    models.set(key, entry);
+  }
+  return normalizeModelMetadata([...models.values()]);
+}
+
+// 网页里的价格表：按表头找“模型 / 输入 / 输出 / 评分”列。
+function parseHtmlTables(html) {
+  const text = (part) => String(part ?? '').replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+  const cells = (row) => [...row.matchAll(/<t[hd][\s>][\s\S]*?<\/t[hd]>/gi)].map((m) => m[0]);
+  // 名称格里常混着厂商、名次等小字，优先取其中的链接或加粗文字。
+  const nameOf = (cell) => [...String(cell ?? '').matchAll(/<(a|strong|b)[\s>][\s\S]*?<\/\1>/gi)].map((m) => text(m[0])).find((t) => /[a-z]/i.test(t)) ?? text(cell);
+  const number = (text) => toFiniteNumber(/\d+(\.\d+)?/.exec(String(text ?? '').replace(/,/g, ''))?.[0] ?? null);
+  const currencyOf = (text) => (/[¥￥]|人民币|CNY|RMB|\d\s*元/i.test(text) ? 'CNY' : /\$|USD|美元/i.test(text) ? 'USD' : null);
+  const unitOf = (text) => {
+    const found = [...String(text).matchAll(/(?:\/|每|per)\s*(?:1\s*)?(百万|千|M(?![a-z])|K(?![a-z])|million|thousand)/gi)].pop()?.[1];
+    return !found ? null : /^(千|k|thousand)$/i.test(found) ? 1000 : 1;
+  };
+  const models = new Map();
+  const page = String(html).replace(/<(script|style)[\s>][\s\S]*?<\/\1>/gi, '');
+  for (const match of page.matchAll(/<table[\s>][\s\S]*?<\/table>/gi)) {
+    const [table] = match;
+    // 表格前的标题、说明和表内 caption 常写着币种与单位。
+    const caption = /<caption[\s\S]*?<\/caption>/i.exec(table)?.[0] ?? '';
+    const context = `${page.slice(Math.max(0, match.index - 600), match.index).split(/<\/table>/i).pop()} ${caption}`.replace(/<[^>]*>/g, ' ');
+    const [headCells, ...rows] = [...table.matchAll(/<tr[\s>][\s\S]*?<\/tr>/gi)].map((m) => cells(m[0]));
+    if (!headCells) continue;
+    const head = headCells.map(text);
+    const column = (pattern) => head.findIndex((text) => pattern.test(text) && !/cache|缓存|batch|批量/i.test(text));
+    const name = column(/^(模型|model)/i);
+    const input = column(/input|输入/i);
+    const output = column(/output|输出/i);
+    const score = column(/评分|score/i);
+    if (name < 0 || (input < 0 && output < 0 && score < 0)) continue;
+    const header = `${head[input] ?? ''} ${head[output] ?? ''}`;
+    for (const row of rows) {
+      const id = modelKey(nameOf(row[name]));
+      if (!id || models.has(id)) continue;
+      // 评分格里若还写着价格等内容，取“评分”二字后面的数字。
+      const scoreText = text(row[score]);
+      const value = number(/(?:评分|score)\s*[:：]?\s*(\d+(?:\.\d+)?)/i.exec(scoreText)?.[1] ?? scoreText);
+      const inputText = text(row[input]);
+      const outputText = text(row[output]);
+      const prices = `${inputText} ${outputText}`;
+      const currency = currencyOf(prices) ?? currencyOf(header) ?? currencyOf(context) ?? 'CNY';
+      const scale = unitOf(prices) ?? unitOf(header) ?? unitOf(context) ?? 1;
+      const price = (text) => { const n = number(text); return n === null ? null : Number((n * scale).toPrecision(10)); };
+      models.set(id, { id, score: value === null ? null : { value }, price: { input: price(inputText), output: price(outputText), currency } });
+    }
+  }
+  return normalizeModelMetadata([...models.values()]);
+}
+
+// 把自定义来源的某一项（price 或 score）合并进 base，按统一后的模型名对齐。
+function mergeSourceField(base, data, field) {
+  const byKey = new Map();
+  for (const [id, meta] of data ?? []) byKey.set(modelKey(id), meta);
+  const used = new Set();
+  for (const [id, meta] of base) {
+    const key = modelKey(id);
+    used.add(key);
+    base.set(id, { ...meta, [field]: byKey.get(key)?.[field] ?? null });
+  }
+  for (const [id, meta] of data ?? []) {
+    if (!used.has(modelKey(id))) base.set(id, { score: null, price: null, [field]: meta[field] });
+  }
 }
 
 function compactNumber(value) {
@@ -129,13 +236,14 @@ export function modelMetaLabels(metadata) {
   const input = metadata?.price?.input ?? null;
   const output = metadata?.price?.output ?? null;
   let priceText = '暂无价格';
-  if (input !== null && output !== null) priceText = `¥${compactNumber(input)}/¥${compactNumber(output)}`;
-  else if (input !== null) priceText = `输入 ¥${compactNumber(input)}`;
-  else if (output !== null) priceText = `输出 ¥${compactNumber(output)}`;
+  const unit = metadata?.price?.currency === 'USD' ? '$' : '¥';
+  if (input !== null && output !== null) priceText = `${unit}${compactNumber(input)}/${unit}${compactNumber(output)}`;
+  else if (input !== null) priceText = `输入 ${unit}${compactNumber(input)}`;
+  else if (output !== null) priceText = `输出 ${unit}${compactNumber(output)}`;
   const metaText = `${ratingText} · ${priceText}`;
   const detailParts = [];
-  if (input !== null) detailParts.push(`输入¥${compactNumber(input)}`);
-  if (output !== null) detailParts.push(`输出¥${compactNumber(output)}`);
+  if (input !== null) detailParts.push(`输入${unit}${compactNumber(input)}`);
+  if (output !== null) detailParts.push(`输出${unit}${compactNumber(output)}`);
   const priceDetail = detailParts.length ? `${detailParts.join('/')} · 百万tokens` : '暂无价格';
   const detailText = `评分 ${hasScore ? compactNumber(score) : '暂无'} · ${priceDetail}`;
   return {
@@ -158,7 +266,7 @@ function loadBundledModelMetadata() {
 }
 
 function decorateModelChoice(entry, metadataMap) {
-  return { ...entry, ...modelMetaLabels(metadataMap.get(entry.id) ?? null) };
+  return { ...entry, ...modelMetaLabels(findModelMetadata(metadataMap, entry.id)) };
 }
 
 function writeJson(res, status, body) {
@@ -926,7 +1034,7 @@ class FloatRuntime {
               id,
               name,
               label: name,
-              ...modelMetaLabels(this.modelMetadata.get(id) ?? null),
+              ...modelMetaLabels(findModelMetadata(this.modelMetadata, id)),
             });
           }
         }
@@ -995,9 +1103,7 @@ class FloatRuntime {
             this.sourceStatus[field] = { ok: false, error: error?.message ?? String(error) };
             this.log(`refresh custom ${field} source failed`, error);
           }
-          for (const id of new Set([...base.keys(), ...(data?.keys() ?? [])])) {
-            base.set(id, { score: null, price: null, ...base.get(id), [field]: data?.get(id)?.[field] ?? null });
-          }
+          mergeSourceField(base, data, field);
         }
         this.modelMetadata = base;
         if (urls.price || urls.score) this.modelMetadataSource = 'custom';
@@ -1011,14 +1117,34 @@ class FloatRuntime {
   }
 
   async fetchMetadata(url) {
-    const fetchImpl = typeof this.ctx?.fetch === 'function' ? this.ctx.fetch : globalThis.fetch;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), MODEL_METADATA_TIMEOUT_MS);
+    // cordis 的 ctx 访问未注入的属性会直接抛错（cannot get property "fetch" without inject），不能只做类型判断。
+    let fetchImpl = globalThis.fetch;
     try {
-      const response = await fetchImpl(url, { headers: { accept: 'application/json' }, signal: controller.signal });
+      if (typeof this.ctx?.fetch === 'function') fetchImpl = this.ctx.fetch;
+    } catch { /* 宿主没有提供 ctx.fetch */ }
+    const controller = new AbortController();
+    const custom = url !== MODEL_METADATA_URL;
+    const timer = setTimeout(() => controller.abort(), custom ? CUSTOM_SOURCE_TIMEOUT_MS : MODEL_METADATA_TIMEOUT_MS);
+    const get = async (target) => {
+      const response = await fetchImpl(target, { headers: { accept: 'application/json, text/html', 'user-agent': 'dsh-float-widget' }, signal: controller.signal });
       if (!response?.ok) throw new Error(`HTTP ${response?.status ?? 'error'}`);
-      const data = normalizeModelMetadata(await response.json());
-      if (data.size === 0) throw new Error('元数据为空');
+      if (typeof response.text !== 'function') return response.json();
+      const text = await response.text();
+      try { return JSON.parse(text); } catch { return text; }
+    };
+    try {
+      const host = new URL(url).hostname.replace(/^www\./, '');
+      let data;
+      if (host === 'price.ailatest.org') {
+        const origin = new URL(url).origin;
+        const [prices, arena] = await Promise.all([get(`${origin}/api/models`), get(`${origin}/api/arena-all`)]);
+        data = parseAiLatest(prices, arena);
+      } else {
+        const body = await get(host === 'apiprice.app' ? 'https://apiprice.app/data/prices.json' : url);
+        if (typeof body === 'string') data = parseHtmlTables(body);
+        else data = Array.isArray(body?.prices) ? parseApiPrice(body) : normalizeModelMetadata(body);
+      }
+      if (data.size === 0) throw new Error('没有识别出数据：需要 JSON，或带“模型 / 输入 / 输出”表头的网页表格');
       return data;
     } finally {
       clearTimeout(timer);

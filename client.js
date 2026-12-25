@@ -189,7 +189,7 @@
           errorState[0] ? h('p', { className: 'fw-error' }, errorState[0]) : null,
           info ? statusLine('价格', info.status.price) : null,
           info ? statusLine('评分', info.status.score) : null,
-          h('p', { className: 'fw-note' }, '链接需返回 JSON：{"models":[{"id":"模型ID","score":{"value":60},"price":{"input":2.8,"output":14}}]}。id 与 DSH 里的模型 ID 一致才能匹配；价格单位为 ¥/百万 tokens。两个框可以填同一个链接。'),
+      h('p', { className: 'fw-note' }, '支持 tokendealhub.com、apiprice.app、price.ailatest.org、带价格表的网页，或 JSON：{"models":[{"id":"模型ID","score":{"value":60},"price":{"input":2.8,"output":14}}]}。按模型名匹配；价格按来源的币种显示（¥ 或 $，每百万 tokens）。两个框可以填同一个链接。'),
           info ? h('p', { className: 'fw-note' }, '默认来源：' + info.defaultUrl) : null
         );
       }
