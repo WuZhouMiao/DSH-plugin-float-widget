@@ -1,0 +1,446 @@
+{
+  "source": "https://api.lumdatech.com/api/v1/models",
+  "fetchedAt": "2026-12-24",
+  "models": [
+    {
+      "id": "claude-opus-5-6",
+      "name": "Opus",
+      "score": {
+        "value": 61,
+        "source": "Artificial Analysis",
+        "date": "2026-12"
+      },
+      "price": {
+        "input": 2.8,
+        "output": 14,
+        "cacheRead": 0.14,
+        "cacheWrite": 3.5
+      }
+    },
+    {
+      "id": "claude-sonnet-5-6",
+      "name": "Sonnet",
+      "score": {
+        "value": 53,
+        "source": "Artificial Analysis",
+        "date": "2026-12"
+      },
+      "price": {
+        "input": 1.4,
+        "output": 7,
+        "cacheRead": 0.07,
+        "cacheWrite": 1.75
+      }
+    },
+    {
+      "id": "claude-haiku-5-5",
+      "name": "Haiku",
+      "score": {
+        "value": 26,
+        "source": "Artificial Analysis",
+        "date": "2026-12"
+      },
+      "price": {
+        "input": 0.07,
+        "output": 0.35,
+        "cacheRead": 0.007,
+        "cacheWrite": 0.0875
+      }
+    },
+    {
+      "id": "deepseek-flash",
+      "name": "DeepSeek V4.1 Flash",
+      "score": {
+        "value": 39,
+        "source": "Artificial Analysis",
+        "date": "2026-10"
+      },
+      "price": {
+        "input": 0.59,
+        "output": 2.36,
+        "cacheRead": 0.0118,
+        "cacheWrite": 0.59
+      }
+    },
+    {
+      "id": "deepseek-v4-pro",
+      "name": "DeepSeek V4 Pro",
+      "score": {
+        "value": 22,
+        "source": "Artificial Analysis",
+        "date": "2026-11"
+      },
+      "price": {
+        "input": 2.655,
+        "output": 7.965,
+        "cacheRead": 0.0885,
+        "cacheWrite": 2.655
+      }
+    },
+    {
+      "id": "kimi-k3",
+      "name": "Kimi K3",
+      "score": {
+        "value": 44,
+        "source": "Artificial Analysis",
+        "date": "2026-10"
+      },
+      "price": {
+        "input": 10,
+        "output": 50,
+        "cacheRead": 1,
+        "cacheWrite": 10
+      }
+    },
+    {
+      "id": "kimi-k3.1-pro",
+      "name": "Kimi K3.1 Pro",
+      "score": {
+        "value": 43,
+        "source": "Artificial Analysis",
+        "date": "2026-12"
+      },
+      "price": {
+        "input": 11.7,
+        "output": 61.2,
+        "cacheRead": 1.17,
+        "cacheWrite": 11.7
+      }
+    },
+    {
+      "id": "kimi-k3.1-pro-highspeed",
+      "name": "Kimi K3.1 Pro HighSpeed",
+      "score": {
+        "value": 43,
+        "source": "Artificial Analysis",
+        "date": "2026-12"
+      },
+      "price": {
+        "input": 23.4,
+        "output": 122.4,
+        "cacheRead": 1.17,
+        "cacheWrite": 23.4
+      }
+    },
+    {
+      "id": "kimi-for-coding",
+      "name": "Kimi for Coding",
+      "score": {
+        "value": 26,
+        "source": "Artificial Analysis",
+        "date": "2026-10"
+      },
+      "price": {
+        "input": 3.25,
+        "output": 13.5,
+        "cacheRead": 0.65,
+        "cacheWrite": 3.25
+      }
+    },
+    {
+      "id": "glm-5.3",
+      "name": "GLM-5.3",
+      "score": {
+        "value": 27,
+        "source": "Artificial Analysis",
+        "date": "2026-11"
+      },
+      "price": {
+        "input": 4,
+        "output": 14,
+        "cacheRead": 1,
+        "cacheWrite": 4
+      }
+    },
+    {
+      "id": "glm-5.3-flashx",
+      "name": "GLM-5.3 FlashX",
+      "price": {
+        "input": 1,
+        "output": 3.5,
+        "cacheRead": 0.285,
+        "cacheWrite": 1
+      }
+    },
+    {
+      "id": "gpt-6.3-astra",
+      "name": "GPT-6.3-Astra",
+      "score": {
+        "value": 55,
+        "source": "Artificial Analysis",
+        "date": "2026-12"
+      },
+      "price": {
+        "input": 5.6,
+        "output": 28,
+        "cacheRead": 0.28,
+        "cacheWrite": 5.6
+      }
+    },
+    {
+      "id": "gpt-6.2-astra",
+      "name": "GPT-6.2-Astra",
+      "score": {
+        "value": 57,
+        "source": "Artificial Analysis",
+        "date": "2026-11"
+      },
+      "price": {
+        "input": 5.6,
+        "output": 28,
+        "cacheRead": 0.28,
+        "cacheWrite": 5.6
+      }
+    },
+    {
+      "id": "gpt-6.2-sol",
+      "name": "GPT-6.2-Sol",
+      "score": {
+        "value": 48,
+        "source": "Artificial Analysis",
+        "date": "2026-12"
+      },
+      "price": {
+        "input": 1.4,
+        "output": 7,
+        "cacheRead": 0.07,
+        "cacheWrite": 1.4
+      }
+    },
+    {
+      "id": "gpt-6.1-terra",
+      "name": "GPT-6.1-Terra",
+      "score": {
+        "value": 37,
+        "source": "Artificial Analysis",
+        "date": "2026-12"
+      },
+      "price": {
+        "input": 0.7,
+        "output": 3.5,
+        "cacheRead": 0.035,
+        "cacheWrite": 0.7
+      }
+    },
+    {
+      "id": "gpt-6-luna",
+      "name": "GPT-6-Luna",
+      "score": {
+        "value": 18,
+        "source": "Artificial Analysis",
+        "date": "2026-12"
+      },
+      "price": {
+        "input": 0.098,
+        "output": 0.49,
+        "cacheRead": 0.0098,
+        "cacheWrite": 0.098
+      }
+    },
+    {
+      "id": "grok-4.7",
+      "name": "Grok 4.7",
+      "score": {
+        "value": 32,
+        "source": "Artificial Analysis",
+        "date": "2026-12"
+      },
+      "price": {
+        "input": 2.8,
+        "output": 8.4,
+        "cacheRead": 0.7,
+        "cacheWrite": 2.8
+      }
+    },
+    {
+      "id": "grok-4.6",
+      "name": "Grok 4.6",
+      "price": {
+        "input": 2.8,
+        "output": 8.4,
+        "cacheRead": 0.7,
+        "cacheWrite": 2.8
+      }
+    },
+    {
+      "id": "grok-4.5",
+      "name": "Grok 4.5",
+      "price": {
+        "input": 2.8,
+        "output": 8.4,
+        "cacheRead": 0.42,
+        "cacheWrite": 2.8
+      }
+    },
+    {
+      "id": "glm-5.4",
+      "name": "GLM-5.4",
+      "score": {
+        "value": 32,
+        "source": "Artificial Analysis",
+        "date": "2026-12"
+      },
+      "price": {
+        "input": 4,
+        "output": 14,
+        "cacheRead": 1,
+        "cacheWrite": 4
+      }
+    },
+    {
+      "id": "minimax-m4",
+      "name": "MiniMax M4",
+      "score": {
+        "value": 41,
+        "source": "Artificial Analysis",
+        "date": "2026-12"
+      },
+      "price": {
+        "input": 4.5,
+        "output": 18,
+        "cacheRead": 0.27,
+        "cacheWrite": 4.5
+      }
+    },
+    {
+      "id": "seedream-image-v5.5",
+      "name": "Seedream 5.5",
+      "price": {
+        "input": 9,
+        "output": 9,
+        "cacheRead": 9,
+        "cacheWrite": 9
+      }
+    },
+    {
+      "id": "minimax-image-h3",
+      "name": "MiniMax Image H3",
+      "price": {
+        "input": 9,
+        "output": 9,
+        "cacheRead": 9,
+        "cacheWrite": 9
+      }
+    },
+    {
+      "id": "kling-image-v3",
+      "name": "Kling Image v3",
+      "price": {
+        "input": 9,
+        "output": 9,
+        "cacheRead": 9,
+        "cacheWrite": 9
+      }
+    },
+    {
+      "id": "kling-image-v4",
+      "name": "Kling Image v4",
+      "price": {
+        "input": 9,
+        "output": 9,
+        "cacheRead": 9,
+        "cacheWrite": 9
+      }
+    },
+    {
+      "id": "gemini-nano-banana-3",
+      "name": "Nano Banana 3",
+      "price": {
+        "input": 5.25,
+        "output": 105,
+        "cacheRead": 5.25,
+        "cacheWrite": 5.25
+      }
+    },
+    {
+      "id": "gemini-3.1-flash-image",
+      "name": "Nano Banana 2",
+      "price": {
+        "input": 1.75,
+        "output": 210,
+        "cacheRead": 1.75,
+        "cacheWrite": 1.75
+      }
+    },
+    {
+      "id": "gpt-image-2",
+      "name": "GPT Image 2",
+      "price": {
+        "input": 35,
+        "output": 210,
+        "cacheRead": 8.75,
+        "cacheWrite": 35
+      }
+    },
+    {
+      "id": "kling-video-v4-flash",
+      "name": "Kling Video v4 Flash",
+      "price": {
+        "input": 9,
+        "output": 9,
+        "cacheRead": 9,
+        "cacheWrite": 9
+      }
+    },
+    {
+      "id": "vidu-video-q3-turbo",
+      "name": "Vidu Q3 Turbo",
+      "price": {
+        "input": 9,
+        "output": 9,
+        "cacheRead": 9,
+        "cacheWrite": 9
+      }
+    },
+    {
+      "id": "minimax-video-h3-lite",
+      "name": "MiniMax Video H3 Lite",
+      "price": {
+        "input": 9,
+        "output": 9,
+        "cacheRead": 9,
+        "cacheWrite": 9
+      }
+    },
+    {
+      "id": "minimax-video-h3",
+      "name": "MiniMax Video H3",
+      "price": {
+        "input": 9,
+        "output": 9,
+        "cacheRead": 9,
+        "cacheWrite": 9
+      }
+    },
+    {
+      "id": "claude-opus-5-5",
+      "name": "claude-opus-5-5",
+      "score": {
+        "value": 47,
+        "source": "Artificial Analysis",
+        "date": "2026-12"
+      },
+      "price": {
+        "input": 2.8,
+        "output": 14,
+        "cacheRead": 0.14,
+        "cacheWrite": 3.5
+      }
+    },
+    {
+      "id": "claude-sonnet-5-5",
+      "name": "claude-sonnet-5-5",
+      "score": {
+        "value": 37,
+        "source": "Artificial Analysis",
+        "date": "2026-12"
+      },
+      "price": {
+        "input": 1.4,
+        "output": 7,
+        "cacheRead": 0.07,
+        "cacheWrite": 1.75
+      }
+    }
+  ]
+}

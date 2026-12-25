@@ -1,0 +1,55 @@
+{
+  "name": "dsh-plugin-float-widget",
+  "version": "1.0.0",
+  "private": true,
+  "description": "DSH 桌面悬浮小窗：可置顶常驻或随时收起/关闭；拖动到屏幕边缘自动吸附、可按位置锁定；任务需要许可或回答时自动弹出；平时可在小窗里选择会话与模型对话，在模型列表显示评分与输入/输出价格，实时查看任务运行进度，可自定义聊天背景，可用滑条调节窗口透明度与毛玻璃强度。",
+  "license": "MIT",
+  "engines": {
+    "dsh": "^0.3.0-rc.5"
+  },
+  "type": "module",
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "float-widget",
+    "desktop",
+    "approval"
+  ],
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./icon": "./icon.svg",
+    "./locale/*.json": "./locale/*.json",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale",
+    "src",
+    "bin",
+    "model-pricing.json",
+    "docs",
+    "build.ps1",
+    "pack.ps1",
+    "icon.svg",
+    "README.md",
+    "LICENSE"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar"
+      ]
+    }
+  }
+}

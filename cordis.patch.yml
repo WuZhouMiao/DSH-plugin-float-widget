@@ -1,0 +1,11 @@
+# DSH 桌面悬浮窗 bundle。
+#
+# 注册一个 Host 插件：
+# - 拦截 approval/request 与 user-questions/request，任务需要许可或回答时自动弹出桌面小窗；
+# - float_widget 工具：显示 / 隐藏 / 退出 / 查询状态；
+# - 本地回环桥接（127.0.0.1 + 随机令牌），供 WinForms 小窗读取状态、发消息、作答；
+# - 侧边栏面板入口，随时打开或关闭小窗。
+- insert:
+    - id: float-widget
+      name: dsh-plugin-float-widget
+      config: {}
