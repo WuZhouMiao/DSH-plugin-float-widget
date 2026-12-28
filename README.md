@@ -22,7 +22,7 @@ DeepSeek Harness（DSH）的 Windows 桌面悬浮小窗插件。WinForms 单 exe
 ## 环境要求
 
 - Windows 10 / 11（x64），.NET Framework 4.x（系统自带）
-- DeepSeek Harness 0.3.x
+- DeepSeek Harness 0.3.x / 0.4.x
 
 ## 安装
 

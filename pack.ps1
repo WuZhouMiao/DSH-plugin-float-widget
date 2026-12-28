@@ -57,7 +57,7 @@ try {
         ''
         '说明：DSH 插件管理器安装本地插件时需要选择文件夹，不直接读取 .zip；请先解压。'
         '文件夹内已包含预编译的 bin\DshFloatWidget.exe（Windows x64），无需安装 .NET SDK，也无需重新编译。'
-        '本插件声明兼容 DSH 0.3.x（engines.dsh = ^0.3.0-rc.5）。'
+        '本插件声明兼容 DSH 0.3.x / 0.4.x（engines.dsh = >=0.3.0-rc.1 <0.5.0-0）。'
     )
     Set-Content -LiteralPath (Join-Path $stageRoot '安装说明.txt') -Value $installNote -Encoding UTF8
     if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
