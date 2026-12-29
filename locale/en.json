@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Float Widget",
-    "description": "A small always-on-top desktop companion for DeepSeek Harness: stay resident or hide/quit anytime, pops up automatically for approvals and questions, and lets you pick a session and chat when expanded."
+    "description": "A desktop companion for DeepSeek Harness with session switching and chat. Approvals and questions stay in DSH unless you opt in to handling them in the widget."
   }
 }

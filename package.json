@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-float-widget",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "author": "WuZhouMiao",
   "repository": {
     "type": "git",
@@ -15,7 +15,7 @@
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
-  "description": "DSH 桌面悬浮小窗：可置顶常驻或随时收起/关闭；拖动到屏幕边缘自动吸附、可按位置锁定；任务需要许可或回答时自动弹出；平时可在小窗里选择会话与模型对话，在模型列表显示评分与输入/输出价格，实时查看任务运行进度，点击进度条查看进展汇报并调节汇报间隔，可自定义聊天背景，可用滑条调节窗口透明度与毛玻璃强度。",
+  "description": "DSH 桌面悬浮小窗：可置顶、贴边、切换会话与模型、查看进展和截图提问。审批和提问默认由 DSH 处理，可选择由小窗接管。评分和价格可分别显示或隐藏。",
   "license": "MIT",
   "engines": {
     "dsh": ">=0.3.0-rc.1 <0.5.0-0"

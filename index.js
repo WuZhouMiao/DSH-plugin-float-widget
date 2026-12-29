@@ -1,8 +1,7 @@
 // DSH 桌面悬浮窗 Host 插件
 //
 // 设计要点：
-// 1. 宿主始终监听 approval/request 和 user-questions/request；需要用户许可或回答时，
-//    确保小窗进程在线并抢占这次交互，小窗弹出后把结果原样返回给 Host。
+// 1. 默认直接走 DSH 原生处理链，仅在用户明确开启接管后才唤起小窗。
 // 2. 小窗未运行、启动失败或中途消失时，立即把请求交还给 DSH 原本的界面（next()），不会卡死任务。
 // 3. Host 开一个仅绑定 127.0.0.1 的临时端口，用随机令牌保护；端口与令牌写入
 //    %LOCALAPPDATA%\dsh-float-widget\bridge.json，小窗进程自己读取，不经过命令行。
@@ -233,7 +232,11 @@ export function normalizeSourceUrl(value) {
   return url.href;
 }
 
-export function modelMetaLabels(metadata) {
+function preferences(data) {
+  return { takeOverRequests: data.takeOverRequests === true, showScore: data.showScore !== false, showPrice: data.showPrice !== false };
+}
+
+export function modelMetaLabels(metadata, { showScore = true, showPrice = true } = {}) {
   const score = metadata?.score?.value;
   const hasScore = typeof score === 'number' && Number.isFinite(score);
   const ratingText = hasScore ? `${compactNumber(score)}分` : '暂无评分';
@@ -244,19 +247,19 @@ export function modelMetaLabels(metadata) {
   if (input !== null && output !== null) priceText = `${unit}${compactNumber(input)}/${unit}${compactNumber(output)}`;
   else if (input !== null) priceText = `输入 ${unit}${compactNumber(input)}`;
   else if (output !== null) priceText = `输出 ${unit}${compactNumber(output)}`;
-  const metaText = `${ratingText} · ${priceText}`;
+  const metaText = [showScore && ratingText, showPrice && priceText].filter(Boolean).join(' · ');
   const detailParts = [];
   if (input !== null) detailParts.push(`输入${unit}${compactNumber(input)}`);
   if (output !== null) detailParts.push(`输出${unit}${compactNumber(output)}`);
   const priceDetail = detailParts.length ? `${detailParts.join('/')} · 百万tokens` : '暂无价格';
-  const detailText = `评分 ${hasScore ? compactNumber(score) : '暂无'} · ${priceDetail}`;
+  const detailText = [showScore && `评分 ${hasScore ? compactNumber(score) : '暂无'}`, showPrice && priceDetail].filter(Boolean).join(' · ');
   return {
-    ratingText,
-    priceText,
+    ratingText: showScore ? ratingText : '',
+    priceText: showPrice ? priceText : '',
     metaText,
     detailText,
-    score: hasScore ? metadata.score : null,
-    price: metadata?.price ?? null,
+    score: showScore && hasScore ? metadata.score : null,
+    price: showPrice ? metadata?.price ?? null : null,
   };
 }
 
@@ -497,9 +500,9 @@ class FloatRuntime {
 
   tick() {
     if (this.disposed) return;
-    if (this.pending.size > 0 && this.lastWidgetSeen > 0 && Date.now() - this.lastWidgetSeen > HEARTBEAT_LOST_MS) {
+    if (this.pending.size > 0 && (!this.lastWidgetSeen || Date.now() - this.lastWidgetSeen > HEARTBEAT_LOST_MS)) {
       // 小窗被关闭或失联：把尚未回答的许可/问题交还给 DSH 原生界面，避免任务挂起。
-      for (const entry of [...this.pending.values()]) this.delegateEntry(entry);
+      this.delegateAll();
     }
     // 常驻模式的自愈：小窗崩溃，或 Host 重启时旧小窗还占着单实例锁，稍后重试拉起。
     const now = Date.now();
@@ -530,6 +533,9 @@ class FloatRuntime {
 
   saveSettings(patch) {
     const next = { ...this.readSettings() };
+    for (const key of ['takeOverRequests', 'showScore', 'showPrice']) {
+      if (typeof patch?.[key] === 'boolean') next[key] = patch[key];
+    }
     for (const key of ['x', 'y']) {
       const value = Number(patch?.[key]);
       if (Number.isFinite(value) && Math.abs(value) < 100000) next[key] = Math.round(value);
@@ -580,6 +586,7 @@ class FloatRuntime {
     try {
       fs.mkdirSync(DATA_DIR, { recursive: true });
       fs.writeFileSync(SETTINGS_FILE, JSON.stringify(next), 'utf8');
+      if (patch?.takeOverRequests === false) this.delegateAll();
     } catch (error) {
       this.log('save settings failed', error);
     }
@@ -631,6 +638,7 @@ class FloatRuntime {
           this.child = null;
           this.lastWidgetSeen = 0;
           this.childExitedAt = Date.now();
+          this.delegateAll();
         }
       });
       child.unref();
@@ -1474,12 +1482,14 @@ class FloatRuntime {
   }
 
   modelMetadataPayload() {
+    const prefs = preferences(this.readSettings());
     const models = [];
     for (const [id, metadata] of this.modelMetadata) {
-      models.push({ id, ...modelMetaLabels(metadata) });
+      models.push({ id, ...modelMetaLabels(metadata, prefs) });
     }
     return {
       ok: true,
+      missing: modelMetaLabels(null, prefs).metaText,
       source: this.modelMetadataSource,
       updatedAt: this.modelMetadataRefreshedAt,
       models,
@@ -1605,9 +1615,9 @@ class FloatRuntime {
   }
 
   async onApproval(request, next) {
-    if (this.disposed || !request?.agent) return next();
+    if (this.disposed || !request?.agent || this.readSettings().takeOverRequests !== true) return next();
     const ready = await this.ensureWidget(true);
-    if (!ready) return next();
+    if (!ready || this.disposed || this.readSettings().takeOverRequests !== true) return next();
     this.setActiveFromAgent(request.agent);
     if (request.signal?.aborted) return 'cancelled';
     return await new Promise((resolve, reject) => {
@@ -1630,11 +1640,11 @@ class FloatRuntime {
   }
 
   async onQuestion(request, next) {
-    if (this.disposed || !request?.agent) return next();
+    if (this.disposed || !request?.agent || this.readSettings().takeOverRequests !== true) return next();
     const questions = sanitizeQuestions(request.questions);
     if (questions.length === 0) return next();
     const ready = await this.ensureWidget(true);
-    if (!ready) return next();
+    if (!ready || this.disposed || this.readSettings().takeOverRequests !== true) return next();
     this.setActiveFromAgent(request.agent);
     if (request.signal?.aborted) throw request.signal.reason ?? new Error('aborted');
     return await new Promise((resolve, reject) => {
@@ -1674,11 +1684,19 @@ class FloatRuntime {
     return true;
   }
 
+  delegateAll() {
+    for (const entry of [...this.pending.values()]) {
+      try { this.delegateEntry(entry); } catch (error) { this.log('delegate failed', error); }
+    }
+  }
+
   delegateEntry(entry) {
     if (this.pending.get(entry.id) !== entry) return;
     this.pending.delete(entry.id);
     try { entry.cleanup?.(); } catch { /* ignore */ }
-    Promise.resolve().then(() => entry.next()).then(entry.resolve, entry.reject);
+    // 先调用下游，再确认转交。不能等待用户在主界面的最终决定才响应 HTTP。
+    try { Promise.resolve(entry.next()).then(entry.resolve, entry.reject); }
+    catch (error) { entry.reject(error); throw error; }
   }
 
   // ---------- HTTP 桥接 ----------
@@ -1689,7 +1707,12 @@ class FloatRuntime {
     const now = Date.now();
     const currentModel = this.currentSelectionFor(activeId);
     const modelInfo = currentModel ? this.models.find((choice) => choice.provider === currentModel.provider && choice.id === currentModel.model) : null;
-    const modelLabels = modelInfo ? modelMetaLabels(this.modelMetadata.get(modelInfo.id) ?? null) : null;
+    const settings = this.readSettings();
+    const prefs = preferences(settings);
+    const models = prefs.showScore && prefs.showPrice ? this.models : this.models.map(choice => ({
+      ...choice, ...modelMetaLabels(choice, prefs),
+    }));
+    const modelLabels = modelInfo ? modelMetaLabels(findModelMetadata(this.modelMetadata, modelInfo.id), prefs) : null;
     const progress = this.progressFor(activeId, agent, now);
     const progressReport = this.updateProgressReport(activeId, agent, progress, now, modelInfo, currentModel);
     const messages = activeId ? [...(this.transcripts.get(activeId) ?? [])].slice(-14) : [];
@@ -1717,7 +1740,7 @@ class FloatRuntime {
       pendingCount: this.pending.size,
       messages,
       sessions: this.sessions,
-      models: this.models,
+      models,
       model: currentModel ? {
         key: `${currentModel.provider}::${currentModel.model}`,
         provider: currentModel.provider,
@@ -1728,7 +1751,7 @@ class FloatRuntime {
         detailText: modelLabels?.detailText ?? '',
       } : null,
       command: this.lastCommand,
-      settings: this.readSettings(),
+      settings,
     };
   }
 
@@ -1742,6 +1765,7 @@ class FloatRuntime {
     return {
       ok: true,
       running: this.widgetAlive(),
+      preferences: preferences(this.readSettings()),
       resident: this.readResident(),
       pending: this.pending.size,
       activeSession: activeId ? { id: activeId, title: this.sessionTitleFor(activeId, agent) } : null,
@@ -1760,13 +1784,15 @@ class FloatRuntime {
     }
     if (action === 'hide') {
       const running = this.widgetAlive();
+      this.delegateAll();
       if (running) this.command('hide');
-      return { ok: true, action, text: running ? '悬浮窗已隐藏；常驻开启时会留在托盘，收到许可请求会再次弹出。' : '悬浮窗当前未运行。', status: this.status() };
+      return { ok: true, action, text: running ? '悬浮窗已隐藏。' : '悬浮窗当前未运行。', status: this.status() };
     }
     if (action === 'quit') {
       const running = this.widgetAlive();
+      this.delegateAll();
       if (running) this.command('quit');
-      return { ok: true, action, text: running ? '悬浮窗已退出；下次需要许可时会自动重新弹出。' : '悬浮窗当前未运行。', status: this.status() };
+      return { ok: true, action, text: running ? '悬浮窗已退出。' : '悬浮窗当前未运行。', status: this.status() };
     }
     if (action === 'status') {
       const s = this.status();
@@ -1898,8 +1924,9 @@ class FloatRuntime {
     if (url.pathname === '/delegate') {
       const entry = this.pending.get(String(body?.id ?? ''));
       if (!entry) { writeJson(res, 404, { ok: false, error: 'pending request not found' }); return; }
-      this.delegateEntry(entry);
-      writeJson(res, 200, { ok: true });
+      try { this.delegateEntry(entry); }
+      catch (error) { this.log('delegate failed', error); writeJson(res, 500, { ok: false, error: 'DSH 转交失败' }); return; }
+      writeJson(res, 200, { ok: true, remaining: this.pending.size, sessionTitle: entry.sessionTitle, sessionId: entry.sessionId, hostPid: process.pid, parentPid: process.ppid });
       return;
     }
     writeJson(res, 404, { ok: false, error: 'not found' });
@@ -1910,7 +1937,7 @@ function makeTool(ctx, runtime) {
   return {
     name: 'float_widget',
     description:
-      '控制 DSH 桌面悬浮小窗。悬浮窗可在任务需要许可或回答时自动弹出，也可以随时打开用于快速对话。action: show=打开/展开悬浮窗；hide=隐藏到托盘（常驻开启时）；quit=退出悬浮窗进程；status=查看悬浮窗状态。用户说“打开/显示悬浮窗”“收起/隐藏悬浮窗”“关闭悬浮窗”时调用。',
+      '控制 DSH 桌面悬浮小窗。审批与提问默认由 DSH 处理，开启接管后才自动弹出小窗。action: show=打开/展开悬浮窗；hide=隐藏到托盘（常驻开启时）；quit=退出悬浮窗进程；status=查看悬浮窗状态。用户说“打开/显示悬浮窗”“收起/隐藏悬浮窗”“关闭悬浮窗”时调用。',
     parameters: {
       type: 'object',
       properties: {
@@ -1990,6 +2017,19 @@ export function apply(ctx) {
               return;
             }
             const action = String(body?.action ?? '');
+            if (action === 'preferences') {
+              const patch = {};
+              for (const key of ['takeOverRequests', 'showScore', 'showPrice']) {
+                if (typeof body[key] === 'boolean') patch[key] = body[key];
+              }
+              if (!Object.keys(patch).length) return writeJson(res, 400, { ok: false, error: '没有有效的开关设置' });
+              runtime.saveSettings(patch);
+              const status = runtime.status();
+              if (Object.keys(patch).some(key => status.preferences[key] !== patch[key])) {
+                return writeJson(res, 500, { ok: false, error: '偏好设置未保存，请检查目录权限。' });
+              }
+              return writeJson(res, 200, { ok: true, status });
+            }
             if (!['show', 'hide', 'quit', 'status'].includes(action)) {
               writeJson(res, 400, { ok: false, error: '未知操作，仅支持 show / hide / quit / status。' });
               return;

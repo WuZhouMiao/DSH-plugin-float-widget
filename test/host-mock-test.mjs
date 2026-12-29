@@ -311,6 +311,29 @@ assert.ok(!JSON.stringify(state.messages).includes('草稿'), 'reasoning text mu
 let fakePoll = setInterval(() => { fetch(base + '/state', { headers: { ...auth, 'x-float-client': 'widget' } }).catch(() => {}); }, 450);
 await sleep(600);
 
+// 旧设置没有接管字段时，即使客户端在线也直接进入原生链。
+async function changePrefs(patch) {
+  const req = Readable.from([Buffer.from(JSON.stringify({ action: 'preferences', ...patch }))]);
+  req.method = 'POST';
+  let out;
+  await routes.get('/api/float-widget/action').handler(req, { writeHead(status) { out = { status }; }, end(text) { out.body = JSON.parse(text); } });
+  return out;
+}
+const nativeQuestions = [{ id: 'q', question: '确认？', options: [{ label: 'A' }, { label: 'B' }] }];
+const nativeResult = { answers: [{ id: 'q', selected: ['A'] }] };
+assert.equal(await trigger('approval/request', { agent }, () => 'rejected'), 'rejected');
+assert.deepEqual(await trigger('user-questions/request', { agent, questions: nativeQuestions }, () => nativeResult), nativeResult);
+assert.equal((await getState()).pendingCount, 0);
+assert.equal((await changePrefs({ takeOverRequests: 'true' })).status, 400);
+assert.deepEqual((await changePrefs({ takeOverRequests: true })).body.status.preferences,
+  { takeOverRequests: true, showScore: true, showPrice: true });
+const waiting = trigger('user-questions/request', { agent, questions: nativeQuestions }, () => nativeResult);
+const waitingId = (await waitPending()).pending.id;
+await changePrefs({ takeOverRequests: false });
+assert.deepEqual(await waiting, nativeResult);
+assert.equal((await post('/delegate', { id: waitingId })).status, 404);
+await changePrefs({ takeOverRequests: true });
+
 // 3. 许可拦截与作答
 let nextCalled = 0;
 const approvalPromise = trigger('approval/request', {
@@ -342,7 +365,11 @@ assert.deepEqual(await questionPromise, { answers: [{ id: 'q1', selected: ['A', 
 nextCalled = 0;
 const delegated = trigger('approval/request', { agent, toolName: 'write_file', reason: '需要许可' }, async () => { nextCalled += 1; return 'unavailable'; });
 state = await waitPending();
-assert.equal((await post('/delegate', { id: state.pending.id })).status, 200);
+const handoff = await post('/delegate', { id: state.pending.id });
+assert.equal(handoff.status, 200);
+assert.equal(handoff.body.sessionId, agent.session.id);
+assert.equal(handoff.body.remaining, 0);
+assert.equal((await post('/delegate', { id: state.pending.id })).status, 404);
 assert.equal(await delegated, 'unavailable');
 assert.equal(nextCalled, 1);
 
@@ -452,6 +479,18 @@ assert.equal(modelsRouteBody.models.find((m) => m.id === 'm2').metaText, '61分 
 assert.equal(modelsRouteBody.models.find((m) => m.id === 'm2').score.source, 'Artificial Analysis');
 const actionRoute = routes.get('/api/float-widget/action');
 assert.equal(actionRoute.auth, 'required');
+for (const [showScore, showPrice, expected] of [[false,true,'¥2.8/¥14'],[true,false,'61分'],[false,false,''],[true,true,'61分 · ¥2.8/¥14']]) {
+  assert.equal((await changePrefs({ showScore, showPrice })).status, 200);
+  const widget = await getState();
+  const menu = await (await modelsRoute.resource(new Request('http://x/api/float-widget/models'))).json();
+  const item = menu.models.find(m => m.id === 'm2');
+  assert.equal(item.metaText, expected);
+  assert.equal(widget.models.find(m => m.id === 'm2').metaText, expected);
+  assert.equal(widget.settings.takeOverRequests, true);
+  assert.equal(menu.missing, [showScore && '暂无评分', showPrice && '暂无价格'].filter(Boolean).join(' · '));
+  if (!showScore) { assert.equal(item.score, null); assert.ok(!item.detailText.includes('评分')); }
+  if (!showPrice) { assert.equal(item.price, null); assert.ok(!item.detailText.includes('输入')); }
+}
 
 // 自定义价格/评分来源
 const sourcesRoute = routes.get('/api/float-widget/sources');
@@ -510,19 +549,19 @@ assert.match(statusAction.body.text, /悬浮窗：/);
 // 10.5 小窗设置经 Host 持久化（沙箱内小窗自身无法写 LOCALAPPDATA）
 const settingsRes = await post('/settings', { x: 123, y: 456, resident: false, locked: true, snapEnabled: false });
 assert.equal(settingsRes.status, 200);
-assert.deepEqual((await getState()).settings, { x: 123, y: 456, resident: false, locked: true, snapEnabled: false });
+assert.deepEqual((await getState()).settings, { takeOverRequests: true, showScore: true, showPrice: true, x: 123, y: 456, resident: false, locked: true, snapEnabled: false });
 const settingsFile = JSON.parse(fs.readFileSync(path.join(tmp, 'dsh-float-widget', 'widget.json'), 'utf8'));
-assert.deepEqual(settingsFile, { x: 123, y: 456, resident: false, locked: true, snapEnabled: false });
+assert.deepEqual(settingsFile, { takeOverRequests: true, showScore: true, showPrice: true, x: 123, y: 456, resident: false, locked: true, snapEnabled: false });
 await post('/settings', { x: 'bad', resident: 'no', locked: 'no', snapEnabled: 'no' });
-assert.deepEqual((await getState()).settings, { x: 123, y: 456, resident: false, locked: true, snapEnabled: false });
+assert.deepEqual((await getState()).settings, { takeOverRequests: true, showScore: true, showPrice: true, x: 123, y: 456, resident: false, locked: true, snapEnabled: false });
 assert.match((await tool.execute({ action: 'status' })).text, /常驻：关/);
 await post('/settings', { resident: true });
 assert.equal((await getState()).settings.locked, true);
 assert.equal((await getState()).settings.snapEnabled, false);
 await post('/settings', { locked: false });
-assert.deepEqual((await getState()).settings, { x: 123, y: 456, resident: true, locked: false, snapEnabled: false });
+assert.deepEqual((await getState()).settings, { takeOverRequests: true, showScore: true, showPrice: true, x: 123, y: 456, resident: true, locked: false, snapEnabled: false });
 await post('/settings', { snapEnabled: true });
-assert.deepEqual((await getState()).settings, { x: 123, y: 456, resident: true, locked: false, snapEnabled: true });
+assert.deepEqual((await getState()).settings, { takeOverRequests: true, showScore: true, showPrice: true, x: 123, y: 456, resident: true, locked: false, snapEnabled: true });
 await post('/settings', { opacity: 84 });
 assert.equal((await getState()).settings.opacity, 84);
 assert.equal(JSON.parse(fs.readFileSync(path.join(tmp, 'dsh-float-widget', 'widget.json'), 'utf8')).opacity, 84);

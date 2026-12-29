@@ -79,19 +79,26 @@
       }
 
       var MODEL_META_CACHE = { byId: null, pending: null };
+      var modelListeners = new Set();
+      function invalidateModelMeta() {
+        MODEL_META_CACHE = { byId: null, pending: null };
+        modelListeners.forEach(function (reload) { reload(); });
+      }
       function ensureModelMeta() {
         if (MODEL_META_CACHE.byId) return Promise.resolve(MODEL_META_CACHE.byId);
         if (!MODEL_META_CACHE.pending) {
-          MODEL_META_CACHE.pending = fetch('/api/float-widget/models', { cache: 'no-store', credentials: 'same-origin' })
+          var cache = MODEL_META_CACHE;
+          cache.pending = fetch('/api/float-widget/models', { cache: 'no-store', credentials: 'same-origin' })
             .then(readJsonResponse)
             .then(function (data) {
-              var byId = {};
+              var byId = Object.create(null);
+              byId.missingLabel = data.missing || '';
               (data.models || []).forEach(function (item) { if (item && item.id) byId[item.id] = item; });
-              MODEL_META_CACHE.byId = byId;
-              MODEL_META_CACHE.pending = null;
+              cache.byId = byId;
+              cache.pending = null;
               return byId;
             })
-            .catch(function () { MODEL_META_CACHE.pending = null; return null; });
+            .catch(function () { cache.pending = null; return null; });
         }
         return MODEL_META_CACHE.pending;
       }
@@ -111,10 +118,14 @@
         var setById = cacheState[1];
         useEffect(function () {
           if (placement !== 'option') return undefined;
-          if (MODEL_META_CACHE.byId) { setById(MODEL_META_CACHE.byId); return undefined; }
-          var alive = true;
-          ensureModelMeta().then(function (next) { if (alive && next) setById(next); });
-          return function () { alive = false; };
+          var reload = function () {
+            var cache = MODEL_META_CACHE;
+            setById(cache.byId);
+            ensureModelMeta().then(function (next) { if (modelListeners.has(reload) && cache === MODEL_META_CACHE && next) setById(next); });
+          };
+          modelListeners.add(reload);
+          reload();
+          return function () { modelListeners.delete(reload); };
         }, [placement]);
         if (placement !== 'option') {
           return h('span', { className: 'fw-model-label' }, placement === 'trigger' && badge, h('span', { className: 'fw-model-label-name' }, name), placement === 'menu' && badge);
@@ -123,18 +134,19 @@
         var source = meta && meta.score && meta.score.source
           ? '评分来源：' + meta.score.source + (meta.score.date ? '（' + meta.score.date + '）' : '')
           : '';
+        var label = meta ? meta.metaText : (byId && byId.missingLabel);
         var tooltip = meta
           ? [name, meta.detailText, source].filter(Boolean).join('\n')
-          : name + '\n暂无评分 · 暂无价格';
+          : [name, label].filter(Boolean).join('\n');
         return h(
           'span',
           { className: 'fw-model-label fw-model-label-option', title: tooltip },
           h('span', { className: 'fw-model-label-name' }, name),
           badge,
-          h(
+          label && h(
             'span',
             { className: 'fw-model-label-meta' + (meta ? '' : ' fw-model-label-missing') },
-            meta ? meta.metaText : '暂无评分 · 暂无价格'
+            label
           )
         );
       }
@@ -157,7 +169,7 @@
               infoState[1](data);
               priceState[1](data.urls.price);
               scoreState[1](data.urls.score);
-              MODEL_META_CACHE.byId = null; // 主界面模型菜单下次打开时重新读取
+              invalidateModelMeta();
             })
             .catch(function (error) { errorState[1](error && error.message ? error.message : String(error)); })
             .then(function () { busyState[1](false); });
@@ -222,7 +234,7 @@
           return function () { clearInterval(timer); };
         }, [refresh]);
 
-        var act = function (action) {
+        var act = function (action, patch) {
           setBusy(action);
           setError('');
           setMessage('');
@@ -230,11 +242,12 @@
             method: 'POST',
             credentials: 'same-origin',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ action: action }),
+            body: JSON.stringify(Object.assign({ action: action }, patch)),
           })
             .then(readJsonResponse)
             .then(function (data) { if (data.ok === false) throw new Error(data.error || '操作失败'); return data; })
             .then(function (data) {
+              if (action === 'preferences' && ('showPrice' in patch || 'showScore' in patch)) invalidateModelMeta();
               if (data.status) setStatus(data.status);
               if (data.text) setMessage(data.text);
             })
@@ -247,6 +260,12 @@
         var activeTitle = status && status.activeSession ? status.activeSession.title : '';
         var activeId = status && status.activeSession ? status.activeSession.id : '';
         var resident = !!(status && status.resident);
+        var prefs = status && status.preferences;
+        function toggle(key, text) {
+          return h('label', { className: 'fw-status-row', style: { cursor: 'pointer' } }, text,
+            h('input', { type: 'checkbox', checked: !!(prefs && prefs[key]), disabled: !prefs || !!busy,
+              onChange: function (e) { var patch = {}; patch[key] = e.target.checked; act('preferences', patch); } }));
+        }
 
         return h(
           'div',
@@ -262,7 +281,7 @@
                 'div',
                 null,
                 h('h1', { className: 'fw-title' }, '桌面悬浮窗'),
-                h('p', { className: 'fw-sub' }, '任务需要许可或回答时自动弹出 · 平时可对话')
+                h('p', { className: 'fw-sub' }, '桌面对话 · 任务进展 · 可选审批与提问')
               )
             ),
             h(
@@ -323,15 +342,22 @@
               error ? h('p', { className: 'fw-error' }, error) : null,
               !error && message ? h('p', { className: 'fw-note fw-ok' }, message) : null
             ),
+            h('div', { className: 'fw-card' },
+              h('div', { className: 'fw-status-label' }, '请求处理与模型显示'),
+              toggle('takeOverRequests', '由悬浮窗接管审批和提问'),
+              h('p', { className: 'fw-note' }, '默认由 DSH 处理。关闭接管会将小窗内待处理的请求交还 DSH，未提交的回答不会保留。'),
+              toggle('showScore', '显示模型评分'),
+              toggle('showPrice', '显示输入和输出价格'),
+              h('p', { className: 'fw-note' }, '显示设置同时用于主界面模型菜单和悬浮窗，勾选后自动保存。')),
             h(SourcesCard),
             h(
               'div',
               { className: 'fw-card' },
               h('p', { className: 'fw-note', style: { marginTop: 0 } },
-                '小窗默认停在屏幕右下角，可拖动；点「—」缩成一条细条，点「×」关闭窗口。开启「常驻」时关闭窗口会留在系统托盘，下次需要你许可或回答时自动弹出。'
+                '小窗默认停在屏幕右下角，可拖动；点「—」缩成一条细条，点「×」关闭窗口。开启「常驻」时关闭窗口会留在系统托盘。'
               ),
               h('p', { className: 'fw-note' },
-                '在需要许可时，请优先在小窗里点「允许一次」「拒绝」或回答问题；也可以点「在 DSH 中处理」，把请求交回主界面。小窗被退出时，尚未处理的请求会自动回到 DSH 主界面，不会卡住任务。'
+                '开启接管后，可在小窗中处理请求，或点「在 DSH 中处理」转交。请在 DSH 中打开发起请求的会话。'
               ),
               h('p', { className: 'fw-note' },
                 '平时在小窗里输入文字即可发送给当前会话；如果当前没有活动会话，请先在 DSH 里打开一个会话。'

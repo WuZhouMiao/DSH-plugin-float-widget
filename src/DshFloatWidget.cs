@@ -1653,12 +1653,15 @@ namespace DshFloatWidget
             if (source.Length == 0) return;
 
             string score = Pick(source, @"评分\s*([\d.]+)");
-            string input = Pick(source, @"输入\s*¥([\d.]+)");
-            string output = Pick(source, @"输出\s*¥([\d.]+)");
+            string input = Pick(source, @"输入\s*([¥$][\d.]+)");
+            string output = Pick(source, @"输出\s*([¥$][\d.]+)");
 
             using (Font bold = new Font(Font, FontStyle.Bold))
             {
-                int x = Draw(g, "评分", Font, AkTokens.TextQuiet, 0) + Ui.S(5);
+                int x = 0;
+                if (source.Contains("评分"))
+                {
+                x = Draw(g, "评分", Font, AkTokens.TextQuiet, 0) + Ui.S(5);
                 double value;
                 if (score != null && double.TryParse(score, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out value))
                 {
@@ -1681,12 +1684,14 @@ namespace DshFloatWidget
                     }
                 }
                 else x = Draw(g, "暂无", Font, AkTokens.TextSecondary, x);
+                }
 
                 // 价格靠右排列
+                if (input == null && output == null && !source.Contains("暂无价格")) return;
                 TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
                 string[] parts = input == null && output == null
                     ? new string[] { "暂无价格" }
-                    : new string[] { "入 ", input == null ? "—" : "¥" + input, "  出 ", output == null ? "—" : "¥" + output, " /百万" };
+                    : new string[] { "入 ", input ?? "—", "  出 ", output ?? "—", " /百万" };
                 int total = 0;
                 for (int i = 0; i < parts.Length; i++)
                     total += TextRenderer.MeasureText(g, parts[i], (i == 1 || i == 3) ? bold : Font, new Size(int.MaxValue, Height), flags).Width;
@@ -3197,7 +3202,7 @@ namespace DshFloatWidget
                 resident = !resident;
                 UpdateResidentButton();
                 SaveSettings();
-                SetFootOverride(resident ? "已开启常驻：关闭窗口后留在托盘，收到许可会弹出。" : "已关闭常驻：点 × 将退出小窗。", false, 2.5);
+                SetFootOverride(resident ? "已开启常驻：关闭窗口后留在托盘。" : "已关闭常驻：点 × 将退出小窗。", false, 2.5);
             };
             pnlHeader.Controls.Add(btnResident);
 
@@ -4229,7 +4234,7 @@ namespace DshFloatWidget
             int inputHeight = textHeight + Ui.S(18);
             int footY = Math.Max(Ui.S(40), pnlBody.Height - Ui.S(20));
             int inputTop = footY - Ui.S(6) - inputHeight;
-            int frameTop = lblModelMeta.Bottom + Ui.S(5);
+            int frameTop = (lblModelMeta.Text.Length == 0 ? cboModel.Bottom : lblModelMeta.Bottom) + Ui.S(5);
             int frameHeight = Math.Max(Ui.S(50), inputTop - Ui.S(6) - frameTop);
             chatFrame.Location = new Point(Ui.S(12), frameTop);
             chatFrame.Size = new Size(Math.Max(Ui.S(120), w - Ui.S(24)), frameHeight);
@@ -5629,7 +5634,13 @@ namespace DshFloatWidget
             activeModelDetail = model != null ? JsonHelp.Str(model, "detailText") : string.Empty;
             if (lblModelMeta != null)
             {
+                bool wasEmpty = lblModelMeta.Text.Length == 0;
                 lblModelMeta.Text = activeModelDetail.Length > 0 ? activeModelDetail : activeModelMeta;
+                if (wasEmpty != (lblModelMeta.Text.Length == 0))
+                {
+                    lblModelMeta.Visible = !wasEmpty;
+                    LayoutAll();
+                }
             }
             ApplyProgressReport(JsonHelp.Dict(state, "progressReport"));
             ApplySessionList(state);
@@ -5668,15 +5679,7 @@ namespace DshFloatWidget
                     lastTranscriptSig = string.Empty;
                 }
             }
-            else if (pending != null && currentPendingId != null)
-            {
-                // 同一个请求的状态刷新：只在问答面板未在作答时更新文本（避免覆盖已输入内容）
-                if (pendingKind == "approval" && !answering)
-                {
-                    currentPending = pending;
-                    SetupPending(pending);
-                }
-            }
+            // 同一 id 的请求内容由 Host 固定，轮询时保留按钮、焦点和已输入的回答。
 
             // 消息列表
             List<object> msgs = JsonHelp.List(state, "messages");
@@ -6162,6 +6165,7 @@ namespace DshFloatWidget
             pnlPending.Visible = true;
             pnlPending.BringToFront();
             flowOptions.Controls.Clear();
+            SetPendingEnabled(true);
 
             if (kind == "approval")
             {
@@ -6398,7 +6402,7 @@ namespace DshFloatWidget
             payload["id"] = currentPendingId;
             payload["answers"] = pendingAnswers;
             Dictionary<string, object> res = await bridge.PostJsonAsync("/answer", payload);
-            if (IsDisposed || Disposing) return;
+            if (IsDisposed || Disposing || currentPendingId != (string)payload["id"]) return;
             if (res != null && JsonHelp.Bool(res, "ok", false))
             {
                 // 等下一轮 state 清空 pending 面板
@@ -6406,6 +6410,7 @@ namespace DshFloatWidget
             else
             {
                 answering = false;
+                pendingAnswers.RemoveAt(pendingAnswers.Count - 1);
                 SetPendingEnabled(true);
                 string err = res != null ? JsonHelp.Str(res, "error", "提交失败") : "无法连接 DSH";
                 SetFootOverride("提交失败：" + err, true, 5.0);
@@ -6422,7 +6427,7 @@ namespace DshFloatWidget
             payload["id"] = currentPendingId;
             payload["outcome"] = outcome;
             Dictionary<string, object> res = await bridge.PostJsonAsync("/approval", payload);
-            if (IsDisposed || Disposing) return;
+            if (IsDisposed || Disposing || currentPendingId != (string)payload["id"]) return;
             if (!(res != null && JsonHelp.Bool(res, "ok", false)))
             {
                 answering = false;
@@ -6430,23 +6435,62 @@ namespace DshFloatWidget
                 string err = res != null ? JsonHelp.Str(res, "error", "提交失败") : "无法连接 DSH";
                 SetFootOverride("提交失败：" + err, true, 5.0);
             }
-            else
+        }
+
+        [DllImport("user32.dll")]
+        private static extern bool SetForegroundWindow(IntPtr handle);
+        [DllImport("user32.dll")]
+        private static extern bool IsIconic(IntPtr handle);
+        [DllImport("user32.dll")]
+        private static extern bool ShowWindowAsync(IntPtr handle, int command);
+
+        private static bool FocusDsh(Dictionary<string, object> res)
+        {
+            // 只定位桥接宿主或其桌面父进程，不能按窗口标题猜测浏览器标签。
+            foreach (string key in new string[] { "hostPid", "parentPid" })
             {
-                answering = false;
+                int pid = JsonHelp.Int(res, key, 0);
+                if (pid <= 0) continue;
+                try
+                {
+                    using (System.Diagnostics.Process proc = System.Diagnostics.Process.GetProcessById(pid))
+                    {
+                        if (!string.Equals(proc.ProcessName, "DeepSeek Harness", StringComparison.OrdinalIgnoreCase)) continue;
+                        IntPtr hwnd = proc.MainWindowHandle;
+                        if (hwnd == IntPtr.Zero) continue;
+                        if (IsIconic(hwnd)) ShowWindowAsync(hwnd, 9);
+                        if (SetForegroundWindow(hwnd)) return true;
+                    }
+                }
+                catch (Exception ex) { Log("DSH focus: " + ex.Message); }
             }
+            return false;
         }
 
         private async Task DelegatePending()
         {
-            if (currentPendingId == null) return;
+            if (answering || currentPendingId == null) return;
+            answering = true;
             string id = currentPendingId;
             SetPendingEnabled(false);
             Dictionary<string, object> res = await bridge.PostJsonAsync("/delegate", MakeDict("id", id));
-            if (IsDisposed || Disposing) return;
+            if (IsDisposed || Disposing || (currentPendingId != null && id != currentPendingId)) return;
             if (!(res != null && JsonHelp.Bool(res, "ok", false)))
             {
+                if (currentPendingId != id) return;
+                answering = false;
                 SetPendingEnabled(true);
-                SetFootOverride("转交 DSH 失败，请直接在上面处理。", true, 4.0);
+                SetFootOverride("未确认转交，请检查当前会话或重试。", true, 4.0);
+                return;
+            }
+            string title = JsonHelp.Str(res, "sessionTitle");
+            if (title.Length == 0) title = JsonHelp.Str(res, "sessionId", "原会话");
+            SetFootOverride("已转交，请在 DSH 查看：" + title, false, 10.0);
+            if (JsonHelp.Int(res, "remaining", 0) == 0)
+            {
+                SetExpanded(false);
+                if (!FocusDsh(res) && tray != null && tray.Visible)
+                    tray.ShowBalloonTip(4000, "请打开 DSH 处理请求", title, ToolTipIcon.Info);
             }
         }
 
