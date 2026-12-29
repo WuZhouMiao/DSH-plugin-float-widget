@@ -1,5 +1,5 @@
 # Focused state-machine tests for edge snapping while dragging.
-$exePath = (Resolve-Path (Join-Path $PSScriptRoot '..\bin\DshFloatWidget.exe')).Path
+$exePath = if ($env:DSH_FLOAT_WIDGET_EXE) { $env:DSH_FLOAT_WIDGET_EXE } else { (Resolve-Path (Join-Path $PSScriptRoot '..\bin\DshFloatWidget.exe')).Path }
 $asm = [System.Reflection.Assembly]::Load([System.IO.File]::ReadAllBytes($exePath))
 $type = $asm.GetType('DshFloatWidget.FloatForm', $true)
 $flags = [System.Reflection.BindingFlags]'NonPublic,Static'
@@ -74,7 +74,7 @@ Assert-Axis 'left: 31px inward frees' $l 31 $size $start $end 31 31 $false $fals
 Assert-Axis 'left: approach again snaps' $l 15 $size $start $end 0 0 $true $false $false $false
 
 # Top/bottom edges use the same axis machine on y; check both directions.
-$vSize = 470
+$vSize = 562
 $v = New-AxisState
 Assert-Axis 'top: free' $v 300 $vSize $start 1528 300 300 $false $false $false $false
 Assert-Axis 'top: snap at 8px' $v 8 $vSize $start 1528 0 0 $true $false $false $false
@@ -83,24 +83,24 @@ Assert-Axis 'top: 6px inward locked' $v 6 $vSize $start 1528 0 6 $true $false $f
 Assert-Axis 'top: 11px inward releases' $v 11 $vSize $start 1528 11 11 $false $false $true $false
 $vb = New-AxisState
 Assert-Axis 'bottom: free' $vb 800 $vSize $start 1528 800 800 $false $false $false $false
-Assert-Axis 'bottom: snap at 12px from edge' $vb 1046 $vSize $start 1528 1058 1058 $false $true $false $false
-Assert-Axis 'bottom: overshoot discarded' $vb 1150 $vSize $start 1528 1058 1058 $false $true $false $false
-Assert-Axis 'bottom: 11px inward releases' $vb 1047 $vSize $start 1528 1047 1047 $false $false $false $true
+Assert-Axis 'bottom: snap at 12px from edge' $vb 954 $vSize $start 1528 966 966 $false $true $false $false
+Assert-Axis 'bottom: overshoot discarded' $vb 1150 $vSize $start 1528 966 966 $false $true $false $false
+Assert-Axis 'bottom: 11px inward releases' $vb 955 $vSize $start 1528 955 955 $false $false $false $true
 
 # Corner: both axes locked at bottom-right; outward overshoot in both axes is discarded,
 # then a diagonal 11px inward drag unlocks both together (not stuck at the corner).
 $cx = New-AxisState
 $cy = New-AxisState
 $null = Invoke-Axis $cx 2190 360 0 2560
-$null = Invoke-Axis $cy 1046 470 0 1528
+$null = Invoke-Axis $cy 954 562 0 1528
 Assert-Axis 'corner x: outward+right overshoot stays flush' $cx 2300 360 0 2560 2200 2200 $false $true $false $false
-Assert-Axis 'corner y: outward+down overshoot stays flush' $cy 1150 470 0 1528 1058 1058 $false $true $false $false
+Assert-Axis 'corner y: outward+down overshoot stays flush' $cy 1150 562 0 1528 966 966 $false $true $false $false
 Assert-Axis 'corner x: diagonal inward 11px unlocks' $cx 2189 360 0 2560 2189 2189 $false $false $false $true
-Assert-Axis 'corner y: diagonal inward 11px unlocks' $cy 1047 470 0 1528 1047 1047 $false $false $false $true
+Assert-Axis 'corner y: diagonal inward 11px unlocks' $cy 955 562 0 1528 955 955 $false $false $false $true
 Assert-Axis 'corner x: continue inward frees' $cx 2150 360 0 2560 2150 2150 $false $false $false $false
-Assert-Axis 'corner y: continue inward frees' $cy 1010 470 0 1528 1010 1010 $false $false $false $false
+Assert-Axis 'corner y: continue inward frees' $cy 918 562 0 1528 918 918 $false $false $false $false
 Assert-Axis 'corner x: return to corner snaps' $cx 2180 360 0 2560 2200 2200 $false $true $false $false
-Assert-Axis 'corner y: return to corner snaps' $cy 1038 470 0 1528 1058 1058 $false $true $false $false
+Assert-Axis 'corner y: return to corner snaps' $cy 946 562 0 1528 966 966 $false $true $false $false
 
 # Oversized window: no snapping and raw is untouched.
 $big = New-AxisState

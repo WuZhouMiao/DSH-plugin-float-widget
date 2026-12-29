@@ -2,15 +2,21 @@
 
 DeepSeek Harness（DSH）的 Windows 桌面悬浮小窗插件。WinForms 单 exe，无第三方运行时依赖。
 
-| 小窗对话 | 审批弹窗 | 提问弹窗 |
-| :---: | :---: | :---: |
-| ![小窗对话与运行进度](docs/images/chat.png) | ![权限审批](docs/images/approval.png) | ![模型提问](docs/images/question.png) |
+## 界面预览
 
-<sub>图中为演示数据。</sub>
+![DSH 悬浮窗：把会话装进桌面，让任务随时在场](docs/preview-01-hero.png)
+
+![每一步都有回响：实时进度条、进展汇报面板与可调汇报间隔](docs/preview-02-progress.png)
+
+![顺手才像你的工作台：外观设置、截图提问与更多细节](docs/preview-03-customize.png)
+
+更多实机界面：[总览](docs/ui-overview.png) · [进展汇报面板](docs/report-panel.png) · [设置面板](docs/report-interval-setting.png)
 
 ## 功能
 
 - **小窗对话**：选择会话与模型直接发消息；下拉列表显示模型评分与输入/输出价格；会话运行时显示进度条。
+- **进展汇报**：运行中点击顶部进度条（或右侧「详情 ›」），查看当前模型状态、运行步骤和最近进展时间线；正常运行时标为「正常推进」，超时未收到心跳会提示可能卡住，任务结束后保留本轮汇报。面板上可「立即汇报」手动刷新，或「返回」聊天。
+- **汇报间隔**：设置 →「悬浮窗」→「进展汇报间隔」滑条，可在 1–60 分钟间调整后台记录进展并推送汇报的周期（默认 1 分钟），设置重启后保留。
 - **审批与提问自动弹出**：权限审批、模型提问到达时弹出小窗，可直接处理，也可交回 DSH 主界面。
 - **截图书签**：点击相机书签截取当前屏幕，填写用途后连同图片发给当前会话，也可只复制图片。
 - **任务书签**：同时有两个以上任务时出现，点击切换会话。
@@ -26,11 +32,7 @@ DeepSeek Harness（DSH）的 Windows 桌面悬浮小窗插件。WinForms 单 exe
 
 ## 安装
 
-**从 npm 安装（推荐）**
-
-在 DSH 的 Plugins 页面选择安装插件，填入包名 `dsh-plugin-float-widget`，安装后启用，必要时重启 DSH。
-
-**使用发布包**
+**使用发布包（推荐）**
 
 1. 从 Releases 下载 `dsh-plugin-float-widget-<版本>.zip` 并解压。
 2. 在 DSH 的 Plugins 页面选择安装本地插件，填入解压出的 `dsh-float-widget` 文件夹绝对路径。
@@ -54,19 +56,13 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 
 ### 自定义数据来源
 
-在侧边栏「悬浮窗」页面填写 http/https 链接，留空使用默认来源。价格链接和评分链接可以分别填写，支持：
-
-- `tokendealhub.com`（仅首页列出的模型）、`apiprice.app`（只有价格）、`price.ailatest.org`、`aihot.news/leaderboard/prices`
-- 网页源码中直接带表格的页面：表头有「模型」列，以及「输入 / 输出 / 评分」中至少一列
-- JSON 接口，格式如下
+在侧边栏「悬浮窗」页面填写 http/https 链接，留空使用默认来源。链接需返回：
 
 ```json
 {"models":[{"id":"model-id","score":{"value":60},"price":{"input":1.0,"output":4.0}}]}
 ```
 
-按模型名匹配（忽略大小写、空格与标点差异）。价格按每百万 tokens 显示，币种跟随来源（`¥` 或 `$`，不做汇率换算）；JSON 中用 `"currency":"USD"` 标明美元。评分沿用来源自身的量纲，不同网站之间不可比较。缺失的数据显示「暂无」。
-
-靠浏览器脚本加载数据、用卡片或图片展示价格、需要登录或人机验证的网站无法读取。第三方网站改版后解析可能失效。
+价格单位为 ¥/百万 tokens，按模型 `id` 匹配。自定义链接中缺失的数据显示「暂无」。
 
 ## 数据与隐私
 
@@ -83,7 +79,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 | `src/DshFloatWidget.cs` | 小窗程序 |
 | `build.ps1` / `pack.ps1` | 编译与打包 |
 | `test/` | 测试 |
-| `docs/ui-ak.md` | 界面设计说明与参考 |
+| `docs/ui-ak.md` | 界面设计说明、当前风格与历史记录 |
 
 ```powershell
 node test/host-mock-test.mjs
@@ -104,3 +100,7 @@ powershell -ExecutionPolicy Bypass -File pack.ps1
 ## 许可证
 
 [MIT](LICENSE)
+
+## 更新记录
+
+见 [CHANGELOG.md](CHANGELOG.md)。当前版本：**1.1.1**（整体视觉效果统一、高 DPI 适配与全局字号放大）。

@@ -1,4 +1,4 @@
-﻿// DSH 桌面悬浮窗（WinForms / .NET Framework 4.8，C# 5 语法）
+// DSH 桌面悬浮窗（WinForms / .NET Framework 4.8，C# 5 语法）
 // 通过 %LOCALAPPDATA%\dsh-float-widget\bridge.json 找到 Host 插件的本地回环桥接。
 using System;
 using System.Collections;
@@ -17,6 +17,32 @@ using System.Windows.Forms;
 
 namespace DshFloatWidget
 {
+    // 全局界面缩放：进程是 DPI 感知的，所有像素常量与字号统一乘 K（150% 屏幕时 K=1.25）。
+    internal static class Ui
+    {
+        public static float K = 1f;
+        // 字体单独加一档可读性缩放：版式骨架沿用 K，文字明显放大而不把整窗等比例吹胀。
+        public static float TypeScale = 1.18f;
+
+        public static void Init()
+        {
+            try
+            {
+                using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) K = Math.Max(1f, g.DpiX / 96f * 5f / 6f);
+            }
+            catch { K = 1f; }
+        }
+
+        public static int S(int v) { return (int)Math.Round(v * K, MidpointRounding.AwayFromZero); }
+        public static float F(float v) { return v * K; }
+
+        // 字号按磅值书写，内部换算成像素单位，避免跟随系统 DPI 再次放大。
+        public static Font Font(string family, float points, FontStyle style)
+        {
+            return new Font(family, points * 96f / 72f * K * TypeScale, style, GraphicsUnit.Pixel);
+        }
+    }
+
     internal static class JsonHelp
     {
         public static Dictionary<string, object> AsDict(object value)
@@ -237,7 +263,7 @@ namespace DshFloatWidget
             {
                 string s = c.ToString();
                 if (c != ' ') TextRenderer.DrawText(g, s, font, new Point(x, y), color, f);
-                x += (c == ' ' ? 4 : TextRenderer.MeasureText(g, s, font, Size.Empty, f).Width) + gap;
+                x += (c == ' ' ? Ui.S(4) : TextRenderer.MeasureText(g, s, font, Size.Empty, f).Width) + gap;
             }
             return x;
         }
@@ -253,7 +279,7 @@ namespace DshFloatWidget
                 g.DrawEllipse(ring, cx - r * .55f, cy - r * .55f, r * 1.1f, r * 1.1f);
             }
             using (SolidBrush core = new SolidBrush(Color.FromArgb(Math.Min(255, alpha + 60), 225, 244, 255)))
-                g.FillEllipse(core, cx - 1.5f, cy - 1.5f, 3f, 3f);
+                g.FillEllipse(core, cx - Ui.F(1.5f), cy - Ui.F(1.5f), Ui.F(3f), Ui.F(3f));
         }
 
         public static void Brackets(Graphics g, Rectangle r, int len, Color c)
@@ -285,7 +311,7 @@ namespace DshFloatWidget
                 g.DrawLine(edge, cx, cy, cx + (float)Math.Cos(a) * sr, cy + (float)Math.Sin(a) * sr);
             }
 
-            float[] size = { 9, 5, 17, 11 };
+            float[] size = { Ui.F(9f), Ui.F(5f), Ui.F(17f), Ui.F(11f) };
             for (int i = 0; i < n.Length; i++)
             {
                 float k = ((ms + i * 650) % 2600) / 2600f;
@@ -302,9 +328,9 @@ namespace DshFloatWidget
                 float x = n[seg].X + (n[seg + 1].X - n[seg].X) * f;
                 float y = n[seg].Y + (n[seg + 1].Y - n[seg].Y) * f;
                 float tf = Math.Max(0f, f - .18f);
-                using (Pen tail = new Pen(Color.FromArgb(150, Strand), 2F))
+                using (Pen tail = new Pen(Color.FromArgb(150, Strand), Ui.F(2f)))
                     g.DrawLine(tail, n[seg].X + (n[seg + 1].X - n[seg].X) * tf, n[seg].Y + (n[seg + 1].Y - n[seg].Y) * tf, x, y);
-                using (SolidBrush dot = new SolidBrush(Color.FromArgb(235, 255, 214, 150))) g.FillEllipse(dot, x - 2f, y - 2f, 4f, 4f);
+                using (SolidBrush dot = new SolidBrush(Color.FromArgb(235, 255, 214, 150))) g.FillEllipse(dot, x - Ui.F(2f), y - Ui.F(2f), Ui.F(4f), Ui.F(4f));
             }
         }
 
@@ -314,8 +340,8 @@ namespace DshFloatWidget
             if (w < 40 || h < 40) return;
             using (Pen grid = new Pen(Color.FromArgb(18, Chiral), 1F))
             {
-                for (int x = 24; x < w; x += 48) g.DrawLine(grid, x, 0, x, h);
-                for (int y = 24; y < h; y += 48) g.DrawLine(grid, 0, y, w, y);
+                for (int x = Ui.S(24); x < w; x += Ui.S(48)) g.DrawLine(grid, x, 0, x, h);
+                for (int y = Ui.S(24); y < h; y += Ui.S(48)) g.DrawLine(grid, 0, y, w, y);
             }
             using (SolidBrush wedge = new SolidBrush(Color.FromArgb(14, Chiral)))
                 g.FillPolygon(wedge, new PointF[] { new PointF(w * .72f, h * .66f), new PointF(w, h * .30f), new PointF(w, h * .58f) });
@@ -331,10 +357,10 @@ namespace DshFloatWidget
             using (Pen link = new Pen(Color.FromArgb(64, Strand), 1F)) g.DrawLines(link, new PointF[] { a, b, c, d });
             using (Pen link2 = new Pen(Color.FromArgb(34, 200, 230, 255), 1F))
                 g.DrawBezier(link2, a, new PointF(w * .2f, h * .3f), new PointF(w * .6f, h * .15f), d);
-            Node(g, a.X, a.Y, 9, Chiral, 80);
-            Node(g, b.X, b.Y, 5, Chiral, 70);
-            Node(g, c.X, c.Y, 17, Chiral, 90);
-            Node(g, d.X, d.Y, 11, Chiral, 80);
+            Node(g, a.X, a.Y, Ui.F(9f), Chiral, 80);
+            Node(g, b.X, b.Y, Ui.F(5f), Chiral, 70);
+            Node(g, c.X, c.Y, Ui.F(17f), Chiral, 90);
+            Node(g, d.X, d.Y, Ui.F(11f), Chiral, 80);
         }
     }
 
@@ -451,6 +477,7 @@ namespace DshFloatWidget
         {
             Graphics g = pevent.Graphics;
             if (BackColor.A < 255) base.OnPaintBackground(pevent); // 毛玻璃底上切角与幽灵按钮不留黑块
+            else g.Clear(Parent != null && Parent.BackColor.A == 255 ? Parent.BackColor : BackColor); // 切角处不残留缓冲区脏像素
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.PixelOffsetMode = PixelOffsetMode.HighQuality;
             Rectangle r = new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1));
@@ -462,7 +489,7 @@ namespace DshFloatWidget
             {
                 fill = Color.FromArgb(13, 18, 26);
                 border = Color.FromArgb(28, 42, 58);
-                fg = Color.FromArgb(109, 113, 116);
+                fg = AkTokens.TextQuiet;
             }
             else if (kind == AkButtonKind.Primary)
             {
@@ -484,7 +511,7 @@ namespace DshFloatWidget
             }
             else if (kind == AkButtonKind.Ghost)
             {
-                fill = active ? Color.FromArgb(8, 42, 84) : (pressed ? Color.FromArgb(16, 32, 52) : (hover ? Color.FromArgb(31, 35, 38) : BackColor));
+                fill = active ? Color.FromArgb(8, 42, 84) : (pressed ? Color.FromArgb(16, 32, 52) : (hover ? Color.FromArgb(16, 34, 56) : BackColor));
                 border = active ? Color.FromArgb(46, 150, 235) : (hover ? Color.FromArgb(40, 84, 128) : Color.FromArgb(20, 42, 68));
                 fg = active ? Color.FromArgb(127, 212, 255) : (hover ? Color.FromArgb(230, 240, 248) : Color.FromArgb(140, 166, 190));
             }
@@ -495,17 +522,21 @@ namespace DshFloatWidget
                 fg = active ? Color.FromArgb(159, 216, 255) : Color.FromArgb(230, 240, 248);
             }
 
-            using (GraphicsPath path = AkGeometry.Notch(r, 0, 0, Cut))
+            using (GraphicsPath path = AkGeometry.Notch(r, 0, 0, Ui.S(Cut)))
             using (SolidBrush brush = new SolidBrush(fill))
             using (Pen pen = new Pen(border, 1F))
             {
                 g.FillPath(brush, path);
                 g.DrawPath(pen, path);
+                if ((kind == AkButtonKind.Success || kind == AkButtonKind.Danger) && Enabled)
+                {
+                    using (SolidBrush rb = new SolidBrush(border)) g.FillRectangle(rb, 0, 1, Ui.S(3), Math.Max(1, Height - Ui.S(2)));
+                }
                 if (kind == AkButtonKind.Secondary && Enabled)
                 {
                     // 左侧细信号轨：悬停/激活时由信息蓝点亮。
                     Color rail = active ? Color.FromArgb(46, 160, 255) : (hover ? Color.FromArgb(46, 160, 255) : Color.FromArgb(28, 92, 160));
-                    using (SolidBrush rb = new SolidBrush(rail)) g.FillRectangle(rb, 0, 1, 3, Math.Max(1, Height - 2));
+                    using (SolidBrush rb = new SolidBrush(rail)) g.FillRectangle(rb, 0, 1, Ui.S(3), Math.Max(1, Height - Ui.S(2)));
                 }
             }
 
@@ -515,12 +546,13 @@ namespace DshFloatWidget
             if (leftAlign)
             {
                 flags |= TextFormatFlags.Left;
-                textRect = new Rectangle(12, 0, Math.Max(8, Width - 20), Height);
+                textRect = new Rectangle(Ui.S(12), 0, Math.Max(Ui.S(8), Width - Ui.S(20)), Height);
+                if (Height > Ui.S(40)) flags = (flags & ~TextFormatFlags.SingleLine) | TextFormatFlags.WordBreak; // 长选项换行
             }
             else
             {
                 flags |= TextFormatFlags.HorizontalCenter;
-                textRect = new Rectangle(4, 0, Math.Max(8, Width - 8), Height);
+                textRect = new Rectangle(Ui.S(4), 0, Math.Max(Ui.S(8), Width - Ui.S(8)), Height);
             }
             if (Text.Length <= 3 && !leftAlign) flags = flags & ~TextFormatFlags.EndEllipsis;
             TextRenderer.DrawText(g, Text, Font, textRect, fg, flags);
@@ -530,7 +562,7 @@ namespace DshFloatWidget
                 using (Pen fp = new Pen(kind == AkButtonKind.Primary || kind == AkButtonKind.Success ? Color.FromArgb(8, 13, 21) : Color.FromArgb(238, 162, 46), 1F))
                 {
                     fp.DashStyle = DashStyle.Dot;
-                    g.DrawRectangle(fp, 2, 2, Math.Max(1, Width - 5), Math.Max(1, Height - 5));
+                    g.DrawRectangle(fp, Ui.S(2), Ui.S(2), Math.Max(1, Width - Ui.S(5)), Math.Max(1, Height - Ui.S(5)));
                 }
             }
         }
@@ -589,8 +621,9 @@ namespace DshFloatWidget
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.PixelOffsetMode = PixelOffsetMode.HighQuality;
             Rectangle r = new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1));
-            using (GraphicsPath path = AkGeometry.Notch(r, CutTopRight, CutBottomLeft, CutBottomRight))
+            using (GraphicsPath path = AkGeometry.Notch(r, Ui.S(CutTopRight), Ui.S(CutBottomLeft), Ui.S(CutBottomRight)))
             {
+                if (Parent != null && Parent.BackColor.A == 255) g.Clear(Parent.BackColor);
                 using (SolidBrush b = new SolidBrush(BackColor)) g.FillPath(b, path);
                 if (borderColor != Color.Empty)
                 {
@@ -601,12 +634,78 @@ namespace DshFloatWidget
                 {
                     using (SolidBrush rb = new SolidBrush(rail))
                     {
-                        if (RailWidth > 0) g.FillRectangle(rb, 0, 1, RailWidth, Math.Min(18, Math.Max(1, Height - 2)));
+                        if (RailWidth > 0) g.FillRectangle(rb, 0, 1, Ui.S(RailWidth), Math.Min(Ui.S(18), Math.Max(1, Height - Ui.S(2))));
                     }
                 }
-                DsHud.Brackets(g, r, 8, Color.FromArgb(150, DsHud.Chiral));
+                DsHud.Brackets(g, r, Ui.S(8), Color.FromArgb(150, DsHud.Chiral));
             }
         }
+    }
+
+    // 多选项：与 AkButton 次级样式一致的自绘复选行（保留原生键盘与无障碍行为）。
+    internal sealed class AkCheck : CheckBox
+    {
+        private bool hover;
+
+        public AkCheck()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            Cursor = Cursors.Hand;
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.Clear(Parent != null ? Parent.BackColor : BackColor);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            Rectangle r = new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1));
+            Color fill = Checked ? Color.FromArgb(8, 42, 84) : (hover ? Color.FromArgb(16, 34, 56) : Color.FromArgb(10, 18, 30));
+            using (GraphicsPath path = AkGeometry.Notch(r, 0, 0, Ui.S(5)))
+            using (SolidBrush b = new SolidBrush(fill))
+            using (Pen p = new Pen(Checked ? Color.FromArgb(46, 150, 235) : (hover ? Color.FromArgb(70, 144, 210) : AkTokens.Line), 1F))
+            {
+                g.FillPath(b, path);
+                g.DrawPath(p, path);
+            }
+            using (SolidBrush rail = new SolidBrush(Checked || hover ? AkTokens.Info : Color.FromArgb(28, 92, 160)))
+                g.FillRectangle(rail, 0, 1, Ui.S(3), Math.Max(1, Height - Ui.S(2)));
+            int s = Ui.S(14);
+            Rectangle box = new Rectangle(Ui.S(12), (Height - s) / 2, s, s);
+            using (SolidBrush bb = new SolidBrush(Checked ? AkTokens.Info : AkTokens.Canvas))
+            using (Pen bp = new Pen(AkTokens.Info, 1F))
+            {
+                g.FillRectangle(bb, box);
+                g.DrawRectangle(bp, box);
+            }
+            if (Checked)
+            {
+                using (Pen tick = new Pen(AkTokens.Canvas, Ui.F(2f)))
+                    g.DrawLines(tick, new Point[] { new Point(box.X + s / 5, box.Y + s / 2), new Point(box.X + s * 2 / 5, box.Y + s * 7 / 10), new Point(box.X + s * 4 / 5, box.Y + s * 3 / 10) });
+            }
+            TextRenderer.DrawText(g, Text, Font, new Rectangle(Ui.S(34), 0, Math.Max(Ui.S(8), Width - Ui.S(42)), Height), AkTokens.Text,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            if (Focused && ShowFocusCues)
+            {
+                using (Pen fp = new Pen(AkTokens.Action, 1F))
+                {
+                    fp.DashStyle = DashStyle.Dot;
+                    g.DrawRectangle(fp, Ui.S(2), Ui.S(2), Math.Max(1, Width - Ui.S(5)), Math.Max(1, Height - Ui.S(5)));
+                }
+            }
+        }
+    }
+
+    internal sealed class AkMenuColors : ProfessionalColorTable
+    {
+        public override Color ToolStripDropDownBackground { get { return AkTokens.Raised; } }
+        public override Color MenuBorder { get { return AkTokens.Line; } }
+        public override Color MenuItemBorder { get { return AkTokens.Info; } }
+        public override Color MenuItemSelected { get { return Color.FromArgb(16, 34, 56); } }
+        public override Color SeparatorDark { get { return AkTokens.Line; } }
+        public override Color SeparatorLight { get { return AkTokens.Raised; } }
     }
 
     // 原生 ComboBox 的 Flat 边框在深色下偏亮，WM_PAINT 后覆盖为石墨细边与信息蓝底线。
@@ -633,16 +732,16 @@ namespace DshFloatWidget
                     using (Pen signal = new Pen(BottomSignal, 1F))
                     {
                         // 盖掉原生浅色下拉按钮，换成深色底 + 开罗尔蓝尖角。
-                        int bw = SystemInformation.VerticalScrollBarWidth + 2;
-                        using (SolidBrush cover = new SolidBrush(BackColor)) g.FillRectangle(cover, Width - bw, 1, bw - 1, Height - 2);
+                        int bw = SystemInformation.VerticalScrollBarWidth + Ui.S(2);
+                        using (SolidBrush cover = new SolidBrush(BackColor)) g.FillRectangle(cover, Width - bw, 1, bw - 1, Height - Ui.S(2));
                         g.SmoothingMode = SmoothingMode.AntiAlias;
                         float ax = Width - bw / 2f, ay = Height / 2f;
-                        using (Pen chevron = new Pen(BottomSignal, 1.6F))
-                            g.DrawLines(chevron, new PointF[] { new PointF(ax - 4, ay - 2), new PointF(ax, ay + 2), new PointF(ax + 4, ay - 2) });
+                        using (Pen chevron = new Pen(BottomSignal, Ui.F(1.6f)))
+                            g.DrawLines(chevron, new PointF[] { new PointF(ax - Ui.S(4), ay - Ui.S(2)), new PointF(ax, ay + Ui.S(2)), new PointF(ax + Ui.S(4), ay - Ui.S(2)) });
                         g.SmoothingMode = SmoothingMode.None;
                         g.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
-                        g.DrawLine(signal, 1, Height - 1, Width - 2, Height - 1);
-                        using (SolidBrush mark = new SolidBrush(DsHud.Cargo)) g.FillRectangle(mark, 0, Height - 3, 10, 3);
+                        g.DrawLine(signal, 1, Height - 1, Width - Ui.S(2), Height - 1);
+                        using (SolidBrush mark = new SolidBrush(DsHud.Cargo)) g.FillRectangle(mark, 0, Height - Ui.S(3), Ui.S(10), Ui.S(3));
                     }
                 }
                 catch { }
@@ -673,7 +772,7 @@ namespace DshFloatWidget
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.SupportsTransparentBackColor | ControlStyles.ResizeRedraw, true);
             SetStyle(ControlStyles.Selectable, true);
             BackColor = AkTokens.Panel;
-            Font = new Font("Microsoft YaHei UI", 8.2F, FontStyle.Bold);
+            Font = Ui.Font("Microsoft YaHei UI", 8.2F, FontStyle.Bold);
             Cursor = Cursors.Hand;
             TabStop = true;
             AccessibleRole = AccessibleRole.CheckButton;
@@ -746,32 +845,31 @@ namespace DshFloatWidget
             using (SolidBrush bg = new SolidBrush(BackColor)) g.FillRectangle(bg, ClientRectangle);
             int w = Width;
             int h = Height;
-            int trackHeight = Math.Min(26, Math.Max(16, h - 2));
-            Rectangle track = new Rectangle(1, (h - trackHeight) / 2, Math.Max(24, w - 2), trackHeight);
-            int radius = track.Height / 2;
+            int trackHeight = Math.Min(Ui.S(26), Math.Max(Ui.S(16), h - Ui.S(2)));
+            Rectangle track = new Rectangle(1, (h - trackHeight) / 2, Math.Max(Ui.S(24), w - Ui.S(2)), trackHeight);
             Color fill = @checked ? (pressed ? Color.FromArgb(24, 74, 95) : Color.FromArgb(18, 57, 74)) : (pressed ? Color.FromArgb(44, 48, 52) : AkTokens.Raised);
             Color border = @checked ? AkTokens.Info : (hover ? AkTokens.Line : AkTokens.LineQuiet);
             if (@checked && hover) border = Color.FromArgb(116, 200, 240);
-            using (GraphicsPath path = RoundedTrack(track, radius))
+            using (GraphicsPath path = AkGeometry.Notch(track, 0, 0, Ui.S(6)))
             using (SolidBrush b = new SolidBrush(fill))
-            using (Pen p = new Pen(border, 1.2F))
+            using (Pen p = new Pen(border, Ui.F(1.2f)))
             {
                 g.FillPath(b, path);
                 g.DrawPath(p, path);
             }
-            int knob = Math.Max(14, track.Height - 8);
-            int kx = @checked ? track.Right - knob - 4 : track.Left + 4;
+            int knob = Math.Max(Ui.S(14), track.Height - Ui.S(8));
+            int kx = @checked ? track.Right - knob - Ui.S(4) : track.Left + Ui.S(4);
             int ky = track.Top + (track.Height - knob) / 2;
             using (SolidBrush kb = new SolidBrush(@checked ? AkTokens.Info : Color.FromArgb(154, 160, 163)))
             using (SolidBrush shine = new SolidBrush(@checked ? Color.FromArgb(176, 224, 247) : Color.FromArgb(198, 202, 203)))
             {
-                g.FillEllipse(kb, kx, ky, knob, knob);
-                if (knob >= 12) g.FillEllipse(shine, kx + 3, ky + 3, Math.Max(3, knob / 3), Math.Max(3, knob / 3));
+                g.FillRectangle(kb, kx, ky, knob, knob);
+                g.FillRectangle(shine, kx + Ui.S(3), ky + Ui.S(3), Math.Max(Ui.S(3), knob / 3), Math.Max(Ui.S(2), knob / 6));
             }
             Color fg = @checked ? Color.FromArgb(190, 231, 249) : AkTokens.TextSecondary;
             Rectangle tr = @checked
-                ? new Rectangle(track.Left + 6, track.Top, Math.Max(8, track.Width - knob - 12), track.Height)
-                : new Rectangle(track.Left + knob + 6, track.Top, Math.Max(8, track.Width - knob - 12), track.Height);
+                ? new Rectangle(track.Left + Ui.S(6), track.Top, Math.Max(Ui.S(8), track.Width - knob - Ui.S(12)), track.Height)
+                : new Rectangle(track.Left + knob + Ui.S(6), track.Top, Math.Max(Ui.S(8), track.Width - knob - Ui.S(12)), track.Height);
             TextRenderer.DrawText(g, @checked ? "开" : "关", Font, tr, fg,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
             if (Focused && ShowFocusCues)
@@ -779,18 +877,6 @@ namespace DshFloatWidget
                 Rectangle fr = Rectangle.Inflate(track, 1, 1);
                 ControlPaint.DrawFocusRectangle(g, fr, AkTokens.Text, fill);
             }
-        }
-
-        private static GraphicsPath RoundedTrack(Rectangle r, int radius)
-        {
-            GraphicsPath path = new GraphicsPath();
-            int d = Math.Min(radius * 2, Math.Min(r.Width, r.Height));
-            path.AddArc(r.X, r.Y, d, d, 180, 90);
-            path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
-            path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
-            path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
-            path.CloseFigure();
-            return path;
         }
     }
 
@@ -849,7 +935,7 @@ namespace DshFloatWidget
             Cursor = Cursors.Hand;
             TabStop = true;
             AccessibleRole = AccessibleRole.Slider;
-            Height = 26;
+            Height = Ui.S(26);
         }
 
         private void OnValueChanged(EventArgs e)
@@ -868,9 +954,9 @@ namespace DshFloatWidget
 
         private Rectangle TrackRectangle()
         {
-            int pad = 10;
-            int h = 6;
-            return new Rectangle(pad, Math.Max(0, (Height - h) / 2), Math.Max(10, Width - pad * 2), h);
+            int pad = Ui.S(10);
+            int h = Ui.S(6);
+            return new Rectangle(pad, Math.Max(0, (Height - h) / 2), Math.Max(Ui.S(10), Width - pad * 2), h);
         }
 
         private void SetFromX(int x)
@@ -961,19 +1047,6 @@ namespace DshFloatWidget
         protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
         protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
 
-        private static GraphicsPath RoundedRect(Rectangle r, int radius)
-        {
-            GraphicsPath path = new GraphicsPath();
-            int d = Math.Min(radius * 2, Math.Min(r.Width, r.Height));
-            if (d <= 0) { path.AddRectangle(r); return path; }
-            path.AddArc(r.X, r.Y, d, d, 180, 90);
-            path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
-            path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
-            path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
-            path.CloseFigure();
-            return path;
-        }
-
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics;
@@ -981,12 +1054,12 @@ namespace DshFloatWidget
             using (SolidBrush bg = new SolidBrush(BackColor)) g.FillRectangle(bg, ClientRectangle);
             Rectangle track = TrackRectangle();
             double ratio = maximum > minimum ? (double)(value - minimum) / (maximum - minimum) : 0.0;
-            int knob = 14;
+            int knob = Ui.S(14);
             int cy = track.Top + track.Height / 2;
             int cx = track.Left + (int)Math.Round(track.Width * ratio);
-            using (GraphicsPath trackPath = RoundedRect(track, track.Height / 2))
+            using (GraphicsPath trackPath = AkGeometry.Notch(track, 0, 0, 0))
             using (SolidBrush trackFill = new SolidBrush(AkTokens.Raised))
-            using (Pen trackBorder = new Pen(hover || Focused ? AkTokens.Line : AkTokens.LineQuiet, 1.1F))
+            using (Pen trackBorder = new Pen(hover || Focused ? AkTokens.Line : AkTokens.LineQuiet, Ui.F(1.1f)))
             {
                 g.FillPath(trackFill, trackPath);
                 g.DrawPath(trackBorder, trackPath);
@@ -995,22 +1068,22 @@ namespace DshFloatWidget
             if (filled > 1)
             {
                 Rectangle fillRect = new Rectangle(track.Left, track.Top, Math.Min(track.Width, filled), track.Height);
-                using (GraphicsPath fillPath = RoundedRect(fillRect, track.Height / 2))
+                using (GraphicsPath fillPath = AkGeometry.Notch(fillRect, 0, 0, 0))
                 using (SolidBrush fillBrush = new SolidBrush(pressed ? Color.FromArgb(116, 200, 240) : AkTokens.Info))
                 {
                     g.FillPath(fillBrush, fillPath);
                 }
             }
-            Rectangle knobRect = new Rectangle(cx - knob / 2, cy - knob / 2, knob, knob);
+            Rectangle knobRect = new Rectangle(cx - knob / 3, cy - knob / 2, knob * 2 / 3, knob);
             using (SolidBrush knobBrush = new SolidBrush(hover || Focused || pressed ? Color.FromArgb(176, 224, 247) : Color.FromArgb(210, 231, 241)))
-            using (Pen knobBorder = new Pen(AkTokens.Info, 1.5F))
+            using (Pen knobBorder = new Pen(AkTokens.Info, Ui.F(1.5f)))
             {
-                g.FillEllipse(knobBrush, knobRect);
-                g.DrawEllipse(knobBorder, knobRect);
+                g.FillRectangle(knobBrush, knobRect);
+                g.DrawRectangle(knobBorder, knobRect);
             }
             if (Focused && ShowFocusCues)
             {
-                Rectangle fr = new Rectangle(track.Left - 2, 2, track.Width + 4, Height - 4);
+                Rectangle fr = new Rectangle(track.Left - Ui.S(2), Ui.S(2), track.Width + Ui.S(4), Height - Ui.S(4));
                 ControlPaint.DrawFocusRectangle(g, fr, AkTokens.Text, BackColor);
             }
         }
@@ -1037,10 +1110,10 @@ namespace DshFloatWidget
     // 自绘聊天列表：背景图 + 暗色遮罩 + 文本，支持滚轮、键盘翻页和滚动条拖动。
     internal sealed class ChatView : Control
     {
-        private const int PadLeft = 14;
-        private const int PadRight = 14;
-        private const int PadTop = 10;
-        private const int PadBottom = 12;
+        private static int PadLeft { get { return Ui.S(14); } }
+        private static int PadRight { get { return Ui.S(14); } }
+        private static int PadTop { get { return Ui.S(10); } }
+        private static int PadBottom { get { return Ui.S(12); } }
 
         private readonly Font fontNormal;
         private readonly Font fontBold;
@@ -1282,7 +1355,7 @@ namespace DshFloatWidget
         private float TextHeight(Graphics g, string text, float width, StringFormat sf)
         {
             if (string.IsNullOrEmpty(text)) return 0f;
-            return g.MeasureString(text, fontNormal, new SizeF(Math.Max(20f, width), 100000f), sf).Height;
+            return g.MeasureString(text, fontNormal, new SizeF(Math.Max(Ui.F(20f), width), 100000f), sf).Height;
         }
 
         private float MeasureContent(Graphics g, float textWidth)
@@ -1294,10 +1367,10 @@ namespace DshFloatWidget
                 {
                     if (ln.ShowLabel)
                     {
-                        y += fontBold.Height + 2f;
+                        y += fontBold.Height + Ui.F(2f);
                     }
                     y += TextHeight(g, ln.Text, textWidth, sf);
-                    y += ln.ShowLabel ? 16f : 4f;
+                    y += ln.ShowLabel ? Ui.F(16f) : Ui.F(4f);
                 }
             }
             return y + PadBottom;
@@ -1367,10 +1440,10 @@ namespace DshFloatWidget
             DsHud.Map(g, w, h);
             DsHud.Live(g, w, h, Environment.TickCount & int.MaxValue);
             // 右下角宽字距水印，呼应任务简报页眉。
-            DsHud.Spaced(g, "BRIEFING", fontBold, Color.FromArgb(62, 112, 160), Math.Max(8, w - 132), h - fontBold.Height - 4, 5);
+            DsHud.Spaced(g, "BRIEFING", fontBold, Color.FromArgb(62, 112, 160), Math.Max(Ui.S(8), w - Ui.S(132)), h - fontBold.Height - Ui.S(4), Ui.S(5));
             float content = MeasureContent(g, w - PadLeft - PadRight);
             float maxScroll = Math.Max(0f, content - h + PadBottom);
-            float textWidth = w - PadLeft - PadRight - (maxScroll > 0f ? 10f : 0f);
+            float textWidth = w - PadLeft - PadRight - (maxScroll > 0f ? Ui.F(10f) : 0f);
             if (maxScroll > 0f)
             {
                 content = MeasureContent(g, textWidth);
@@ -1395,27 +1468,27 @@ namespace DshFloatWidget
                         TextRenderer.DrawText(g, ln.Label, fontBold, new Point(PadLeft, (int)Math.Round(y - 1f)), ln.LabelColor,
                             TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
                         // 章节分隔线：标签后接渐隐细线，起点一个节点方块。
-                        int lx = PadLeft + TextRenderer.MeasureText(g, ln.Label, fontBold, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width + 8;
+                        int lx = PadLeft + TextRenderer.MeasureText(g, ln.Label, fontBold, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width + Ui.S(8);
                         int ly = (int)Math.Round(y + fontBold.Height / 2f);
                         int lr = PadLeft + (int)textWidth;
                         if (lr - lx > 20)
                         {
-                            using (LinearGradientBrush lb = new LinearGradientBrush(new Rectangle(lx - 1, ly - 1, lr - lx + 2, 3), Color.FromArgb(130, ln.LabelColor), Color.FromArgb(0, ln.LabelColor), 0f))
+                            using (LinearGradientBrush lb = new LinearGradientBrush(new Rectangle(lx - 1, ly - 1, lr - lx + Ui.S(2), Ui.S(3)), Color.FromArgb(130, ln.LabelColor), Color.FromArgb(0, ln.LabelColor), 0f))
                             using (Pen lp = new Pen(lb, 1F)) g.DrawLine(lp, lx, ly, lr, ly);
-                            using (SolidBrush dot = new SolidBrush(ln.LabelColor)) g.FillRectangle(dot, lx - 1, ly - 1, 3, 3);
+                            using (SolidBrush dot = new SolidBrush(ln.LabelColor)) g.FillRectangle(dot, lx - 1, ly - 1, Ui.S(3), Ui.S(3));
                         }
-                        y += fontBold.Height + 2f;
+                        y += fontBold.Height + Ui.F(2f);
                     }
                     if (!string.IsNullOrEmpty(ln.Text))
                     {
-                        SizeF sz = g.MeasureString(ln.Text, fontNormal, new SizeF(Math.Max(20f, textWidth), 100000f), sf);
+                        SizeF sz = g.MeasureString(ln.Text, fontNormal, new SizeF(Math.Max(Ui.F(20f), textWidth), 100000f), sf);
                         using (SolidBrush tb = new SolidBrush(ln.TextColor))
                         {
-                            g.DrawString(ln.Text, fontNormal, tb, new RectangleF(PadLeft, y, textWidth, sz.Height + 2f), sf);
+                            g.DrawString(ln.Text, fontNormal, tb, new RectangleF(PadLeft, y, textWidth, sz.Height + Ui.F(2f)), sf);
                         }
                         y += sz.Height;
                     }
-                    y += ln.ShowLabel ? 16f : 4f;
+                    y += ln.ShowLabel ? Ui.F(16f) : Ui.F(4f);
                 }
             }
             // 新消息到达：一道自上而下的扫描线。
@@ -1426,17 +1499,17 @@ namespace DshFloatWidget
                 int sy = (int)(k * h);
                 int fade = (int)((1 - k * k) * 255);
                 using (LinearGradientBrush band = new LinearGradientBrush(new Rectangle(0, sy - 41, Math.Max(1, w), 42), Color.FromArgb(0, DsHud.Chiral), Color.FromArgb(fade / 4, DsHud.Chiral), 90f))
-                    g.FillRectangle(band, 0, sy - 40, w, 40);
-                using (Pen beam = new Pen(Color.FromArgb(fade, 160, 220, 255), 1.4f)) g.DrawLine(beam, 0, sy, w, sy);
+                    g.FillRectangle(band, 0, sy - Ui.S(40), w, Ui.S(40));
+                using (Pen beam = new Pen(Color.FromArgb(fade, 160, 220, 255), Ui.F(1.4f))) g.DrawLine(beam, 0, sy, w, sy);
             }
             thumbRect = Rectangle.Empty;
             if (maxScroll > 0f)
             {
-                int trackTop = 8;
-                int trackH = Math.Max(20, h - 16);
-                float thumbH = Math.Max(26f, trackH * h / Math.Max((float)h, content));
+                int trackTop = Ui.S(8);
+                int trackH = Math.Max(Ui.S(20), h - Ui.S(16));
+                float thumbH = Math.Max(Ui.F(26f), trackH * h / Math.Max((float)h, content));
                 float thumbTop = trackTop + (trackH - thumbH) * (scroll / maxScroll);
-                RectangleF tr = new RectangleF(w - 8f, thumbTop, 4f, thumbH);
+                RectangleF tr = new RectangleF(w - Ui.F(8f), thumbTop, Ui.F(4f), thumbH);
                 thumbRect = Rectangle.Round(tr);
                 using (GraphicsPath gp = RoundPath(tr, 2f))
                 using (SolidBrush sb = new SolidBrush(draggingThumb ? Color.FromArgb(220, 200, 202, 200) : Color.FromArgb(140, 170, 173, 170)))
@@ -1461,7 +1534,7 @@ namespace DshFloatWidget
         public void HandleWheel(int delta)
         {
             if (delta == 0 || lastMaxScroll <= 0f) return;
-            float step = Math.Max(36f, fontNormal.Height * 3f);
+            float step = Math.Max(Ui.F(36f), fontNormal.Height * 3f);
             scroll -= (delta / 120f) * step;
             if (scroll < 0f) scroll = 0f;
             if (scroll > lastMaxScroll) scroll = lastMaxScroll;
@@ -1492,8 +1565,8 @@ namespace DshFloatWidget
         {
             if (draggingThumb && lastMaxScroll > 0f)
             {
-                int trackH = Math.Max(20, ClientSize.Height - 16);
-                int thumbH = Math.Max(26, thumbRect.Height);
+                int trackH = Math.Max(Ui.S(20), ClientSize.Height - Ui.S(16));
+                int thumbH = Math.Max(Ui.S(26), thumbRect.Height);
                 int movable = Math.Max(1, trackH - thumbH);
                 scroll = dragStartScroll + (e.Y - dragStartY) * lastMaxScroll / movable;
                 if (scroll < 0f) scroll = 0f;
@@ -1523,11 +1596,11 @@ namespace DshFloatWidget
 
         protected override void OnKeyDown(KeyEventArgs e)
         {
-            float step = Math.Max(36f, fontNormal.Height * 3f);
+            float step = Math.Max(Ui.F(36f), fontNormal.Height * 3f);
             if (e.KeyCode == Keys.Up) { scroll -= step; e.Handled = true; }
             else if (e.KeyCode == Keys.Down) { scroll += step; e.Handled = true; }
-            else if (e.KeyCode == Keys.PageUp) { scroll -= Math.Max(80f, ClientSize.Height * 0.8f); e.Handled = true; }
-            else if (e.KeyCode == Keys.PageDown || e.KeyCode == Keys.Space) { scroll += Math.Max(80f, ClientSize.Height * 0.8f); e.Handled = true; }
+            else if (e.KeyCode == Keys.PageUp) { scroll -= Math.Max(Ui.F(80f), ClientSize.Height * 0.8f); e.Handled = true; }
+            else if (e.KeyCode == Keys.PageDown || e.KeyCode == Keys.Space) { scroll += Math.Max(Ui.F(80f), ClientSize.Height * 0.8f); e.Handled = true; }
             else if (e.KeyCode == Keys.Home) { scroll = 0f; e.Handled = true; }
             else if (e.KeyCode == Keys.End) { scroll = lastMaxScroll; e.Handled = true; }
             if (e.Handled)
@@ -1585,13 +1658,13 @@ namespace DshFloatWidget
 
             using (Font bold = new Font(Font, FontStyle.Bold))
             {
-                int x = Draw(g, "评分", Font, AkTokens.TextQuiet, 0) + 5;
+                int x = Draw(g, "评分", Font, AkTokens.TextQuiet, 0) + Ui.S(5);
                 double value;
                 if (score != null && double.TryParse(score, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out value))
                 {
                     Color tone = value >= 55 ? AkTokens.Success : (value >= 40 ? AkTokens.Info : AkTokens.Action);
-                    x = Draw(g, score, bold, tone, x) + 6;
-                    int cellW = Math.Max(3, Height / 4);
+                    x = Draw(g, score, bold, tone, x) + Ui.S(6);
+                    int cellW = Math.Max(Ui.S(3), Height / 4);
                     FontFamily family = bold.FontFamily;
                     int lineH = TextRenderer.MeasureText(g, score, bold, new Size(int.MaxValue, Height), TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Height;
                     int baseline = (Height - lineH) / 2 + (int)Math.Round(lineH * (double)family.GetCellAscent(FontStyle.Bold) / family.GetLineSpacing(FontStyle.Bold));
@@ -1603,7 +1676,7 @@ namespace DshFloatWidget
                         for (int i = 0; i < 10; i++)
                         {
                             g.FillRectangle(i < lit ? on : off, x, baseline - cellH, cellW, cellH);
-                            x += cellW + 2;
+                            x += cellW + Ui.S(2);
                         }
                     }
                 }
@@ -1617,7 +1690,7 @@ namespace DshFloatWidget
                 int total = 0;
                 for (int i = 0; i < parts.Length; i++)
                     total += TextRenderer.MeasureText(g, parts[i], (i == 1 || i == 3) ? bold : Font, new Size(int.MaxValue, Height), flags).Width;
-                int px = Math.Max(x + 8, Width - total);
+                int px = Math.Max(x + Ui.S(8), Width - total);
                 for (int i = 0; i < parts.Length; i++)
                 {
                     bool number = i == 1 || i == 3;
@@ -1710,43 +1783,294 @@ namespace DshFloatWidget
             string meta = string.Empty;
             if (step > 0) meta = "第" + step + "步";
             string elapsed = FormatElapsed(elapsedMs);
-            meta = meta.Length > 0 ? meta + " · " + elapsed : elapsed;
+            meta = (meta.Length > 0 ? meta + " · " + elapsed : elapsed) + " · 详情 ›";
 
             int metaW = TextRenderer.MeasureText(g, meta, fontMeta, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Width;
-            int labelX = 8;
-            int labelW = Math.Max(20, w - labelX - metaW - 10);
+            int labelX = Ui.S(8);
+            int labelW = Math.Max(Ui.S(20), w - labelX - metaW - Ui.S(10));
             // 左侧信号小竖条（ak-ui 的锐利分段语言）
-            using (SolidBrush tick = new SolidBrush(accent)) g.FillRectangle(tick, 0, 4, 2, 10);
-            Rectangle labelRect = new Rectangle(labelX, 0, labelW, 17);
+            using (SolidBrush tick = new SolidBrush(accent)) g.FillRectangle(tick, 0, Ui.S(4), Ui.S(2), Ui.S(10));
+            Rectangle labelRect = new Rectangle(labelX, 0, labelW, Ui.S(17));
             TextRenderer.DrawText(g, label, fontLabel, labelRect, AkTokens.Text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
-            Rectangle metaRect = new Rectangle(w - metaW - 1, 0, metaW + 1, 17);
-            TextRenderer.DrawText(g, meta, fontMeta, metaRect, Color.FromArgb(180, 185, 182), TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+            Rectangle metaRect = new Rectangle(w - metaW - 1, 0, metaW + 1, Ui.S(17));
+            TextRenderer.DrawText(g, meta, fontMeta, metaRect, AkTokens.TextSecondary, TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
 
             // 绳索（Strand）进度：细轨 + 中继节点 + 前沿节点环。
             g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-            float cy = 22.5f;
-            float x0 = 5f, x1 = Math.Max(20, w - 7);
+            float cy = Ui.F(22.5f);
+            float x0 = Ui.F(5f), x1 = Math.Max(Ui.S(20), w - Ui.S(7));
             float head = x0 + (x1 - x0) * (value / 100f);
             using (Pen track = new Pen(Color.FromArgb(70, DsHud.Chiral), 1F)) g.DrawLine(track, x0, cy, x1, cy);
             if (head > x0)
             {
-                using (Pen glow = new Pen(Color.FromArgb(60, accent), 5F)) g.DrawLine(glow, x0, cy, head, cy);
-                using (Pen line = new Pen(accent, 2F)) g.DrawLine(line, x0, cy, head, cy);
+                using (Pen glow = new Pen(Color.FromArgb(60, accent), Ui.F(5f))) g.DrawLine(glow, x0, cy, head, cy);
+                using (Pen line = new Pen(accent, Ui.F(2f))) g.DrawLine(line, x0, cy, head, cy);
                 if (!done && head - x0 > 20)
                 {
                     float px = x0 + (animPhase * 5) % (head - x0);
-                    using (Pen pulse = new Pen(Color.FromArgb(230, 235, 248, 255), 2F)) g.DrawLine(pulse, px, cy, Math.Min(head, px + 14), cy);
+                    using (Pen pulse = new Pen(Color.FromArgb(230, 235, 248, 255), Ui.F(2f))) g.DrawLine(pulse, px, cy, Math.Min(head, px + Ui.S(14)), cy);
                 }
             }
             for (int i = 0; i <= 4; i++)
             {
                 float tx = x0 + (x1 - x0) * i / 4f;
                 bool lit = value >= i * 25;
-                PointF[] dia = { new PointF(tx, cy - 3.5f), new PointF(tx + 3.5f, cy), new PointF(tx, cy + 3.5f), new PointF(tx - 3.5f, cy) };
+                PointF[] dia = { new PointF(tx, cy - Ui.F(3.5f)), new PointF(tx + Ui.F(3.5f), cy), new PointF(tx, cy + Ui.F(3.5f)), new PointF(tx - Ui.F(3.5f), cy) };
                 using (SolidBrush fill = new SolidBrush(lit ? accent : AkTokens.Panel)) g.FillPolygon(fill, dia);
                 using (Pen edge = new Pen(lit ? accent : Color.FromArgb(110, DsHud.Chiral), 1F)) g.DrawPolygon(edge, dia);
             }
             if (!done) DsHud.Node(g, head, cy, 4.5f + (animPhase % 8) * .15f, DsHud.Chiral, 200);
+        }
+    }
+
+    // 进展汇报记录列表：只读、可滚轮查看，最新一条在最上方。
+    internal sealed class ProgressReportTimeline : Control
+    {
+        private sealed class ReportRow
+        {
+            public string TimeText;
+            public string KindText;
+            public string Health;
+            public string HealthText;
+            public string Title;
+            public string Detail;
+            public int DetailHeight;
+            public int Height;
+        }
+
+        private readonly Font fontLabel;
+        private readonly Font fontBody;
+        private readonly Font fontSmall;
+        private readonly List<ReportRow> rows = new List<ReportRow>();
+        private string lastSignature = "\u0000";
+        private int scrollOffset = 0;
+        private int maxScroll = 0;
+        private int layoutWidth = -1;
+
+        public ProgressReportTimeline(Font labelFont, Font bodyFont, Font smallFont)
+        {
+            fontLabel = labelFont;
+            fontBody = bodyFont;
+            fontSmall = smallFont;
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+            BackColor = Color.FromArgb(5, 8, 13);
+            TabStop = true;
+            AccessibleName = "进展汇报记录";
+            AccessibleDescription = "最新记录在最上方，可用鼠标滚轮或上下方向键查看全部记录";
+        }
+
+        public void ResetScroll()
+        {
+            scrollOffset = 0;
+            Invalidate();
+        }
+
+        public void SetReport(List<object> items)
+        {
+            StringBuilder sig = new StringBuilder();
+            if (items != null)
+            {
+                foreach (object raw in items)
+                {
+                    Dictionary<string, object> item = JsonHelp.AsDict(raw);
+                    if (item == null) continue;
+                    sig.Append(JsonHelp.Str(item, "seq")).Append('\u0001')
+                       .Append(JsonHelp.Str(item, "at")).Append('\u0001')
+                       .Append(JsonHelp.Str(item, "kind")).Append('\u0001')
+                       .Append(JsonHelp.Str(item, "health")).Append('\u0001')
+                       .Append(JsonHelp.Str(item, "title")).Append('\u0001')
+                       .Append(JsonHelp.Str(item, "detail")).Append('\u0002');
+                }
+            }
+            string next = sig.ToString();
+            if (next == lastSignature) return;
+            lastSignature = next;
+            rows.Clear();
+            if (items != null)
+            {
+                foreach (object raw in items)
+                {
+                    Dictionary<string, object> item = JsonHelp.AsDict(raw);
+                    if (item == null) continue;
+                    ReportRow row = new ReportRow();
+                    long at = 0;
+                    try { if (item.ContainsKey("at") && item["at"] != null) at = Convert.ToInt64(item["at"]); } catch { at = 0; }
+                    row.TimeText = at > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(at).ToLocalTime().ToString("HH:mm:ss") : "--:--:--";
+                    row.KindText = KindLabel(JsonHelp.Str(item, "kind", string.Empty));
+                    row.Health = JsonHelp.Str(item, "health", "idle");
+                    row.HealthText = JsonHelp.Str(item, "healthText", string.Empty);
+                    row.Title = JsonHelp.Str(item, "title", "进展");
+                    row.Detail = JsonHelp.Str(item, "detail", string.Empty);
+                    rows.Add(row);
+                }
+            }
+            layoutWidth = -1;
+            scrollOffset = 0;
+            Invalidate();
+        }
+
+        private static string KindLabel(string kind)
+        {
+            switch (kind)
+            {
+                case "start": return "开始";
+                case "step": return "步骤";
+                case "tool": return "工具";
+                case "milestone": return "进展";
+                case "periodic": return "定时汇报";
+                case "manual": return "手动汇报";
+                case "final": return "结束";
+                default: return "记录";
+            }
+        }
+
+        private static Color HealthColor(string health)
+        {
+            switch (health)
+            {
+                case "ok": return Color.FromArgb(70, 196, 124);
+                case "slow": return Color.FromArgb(238, 162, 46);
+                case "stalled": return Color.FromArgb(232, 86, 76);
+                case "done": return Color.FromArgb(46, 160, 255);
+                case "ended": return Color.FromArgb(232, 86, 76);
+                default: return Color.FromArgb(140, 166, 190);
+            }
+        }
+
+        private void EnsureLayout(Graphics g)
+        {
+            int w = Math.Max(Ui.S(120), ClientSize.Width);
+            if (layoutWidth == w) return;
+            layoutWidth = w;
+            int textW = Math.Max(Ui.S(60), w - Ui.S(34));
+            int y = 0;
+            TextFormatFlags detailFlags = TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis | TextFormatFlags.Left | TextFormatFlags.Top;
+            foreach (ReportRow row in rows)
+            {
+                int detailH = 0;
+                if (!string.IsNullOrEmpty(row.Detail))
+                {
+                    Size measured = TextRenderer.MeasureText(g, row.Detail, fontSmall, new Size(textW, 1000), detailFlags);
+                    detailH = Math.Min(measured.Height, fontSmall.Height * 3 + Ui.S(4));
+                    detailH = Math.Max(16, detailH);
+                }
+                row.DetailHeight = detailH;
+                row.Height = Ui.S(8) + Ui.S(16) + Ui.S(2) + Ui.S(18) + (detailH > 0 ? Ui.S(3) + detailH : 0) + Ui.S(8);
+                y += row.Height + Ui.S(6);
+            }
+            maxScroll = Math.Max(0, y - Ui.S(6) - ClientSize.Height);
+            if (scrollOffset > maxScroll) scrollOffset = maxScroll;
+            if (scrollOffset < 0) scrollOffset = 0;
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            layoutWidth = -1;
+            base.OnResize(e);
+            Invalidate();
+        }
+
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            HandledMouseEventArgs handled = e as HandledMouseEventArgs;
+            if (handled != null) handled.Handled = true;
+            int step = Math.Max(Ui.S(36), fontSmall.Height * 3);
+            scrollOffset = Math.Max(0, Math.Min(maxScroll, scrollOffset - Math.Sign(e.Delta) * step));
+            Invalidate();
+            base.OnMouseWheel(e);
+        }
+
+        protected override bool IsInputKey(Keys keyData)
+        {
+            switch (keyData)
+            {
+                case Keys.Up:
+                case Keys.Down:
+                case Keys.PageUp:
+                case Keys.PageDown:
+                case Keys.Home:
+                case Keys.End:
+                    return true;
+            }
+            return base.IsInputKey(keyData);
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            int page = Math.Max(Ui.S(40), ClientSize.Height - Ui.S(40));
+            if (e.KeyCode == Keys.Up) scrollOffset -= 30;
+            else if (e.KeyCode == Keys.Down) scrollOffset += 30;
+            else if (e.KeyCode == Keys.PageUp) scrollOffset -= page;
+            else if (e.KeyCode == Keys.PageDown) scrollOffset += page;
+            else if (e.KeyCode == Keys.Home) scrollOffset = 0;
+            else if (e.KeyCode == Keys.End) scrollOffset = maxScroll;
+            else { base.OnKeyDown(e); return; }
+            e.Handled = true;
+            e.SuppressKeyPress = true;
+            scrollOffset = Math.Max(0, Math.Min(maxScroll, scrollOffset));
+            Invalidate();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+            using (SolidBrush bg = new SolidBrush(BackColor)) g.FillRectangle(bg, ClientRectangle);
+            EnsureLayout(g);
+            if (rows.Count == 0)
+            {
+                TextRenderer.DrawText(g, "暂无进展记录\n任务开始时，这里会自动记录模型的每一步。", fontSmall, ClientRectangle,
+                    Color.FromArgb(140, 166, 190), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
+                return;
+            }
+            int w = ClientSize.Width;
+            int cardW = Math.Max(Ui.S(80), w - Ui.S(12));
+            int cardX = 0;
+            int textW = Math.Max(Ui.S(60), cardW - Ui.S(22));
+            int y = -scrollOffset;
+            TextFormatFlags single = TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.Left | TextFormatFlags.VerticalCenter;
+            TextFormatFlags right = single | TextFormatFlags.Right;
+            TextFormatFlags detailFlags = TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis | TextFormatFlags.Left | TextFormatFlags.Top;
+            int railX = cardX + 1;
+            using (Pen rail = new Pen(Color.FromArgb(28, 54, 82), 1F)) g.DrawLine(rail, railX, Math.Max(Ui.S(4), y), railX, Math.Min(ClientSize.Height - Ui.S(4), y + rows.Count * 90));
+            foreach (ReportRow row in rows)
+            {
+                Rectangle card = new Rectangle(cardX, y, cardW, row.Height);
+                if (card.Bottom >= 0 && card.Top <= ClientSize.Height)
+                {
+                    Color accent = HealthColor(row.Health);
+                    using (SolidBrush fill = new SolidBrush(Color.FromArgb(10, 18, 30))) g.FillRectangle(fill, card);
+                    using (Pen border = new Pen(Color.FromArgb(29, 55, 84), 1F)) g.DrawRectangle(border, card.X, card.Y, card.Width - 1, card.Height - 1);
+                    using (SolidBrush accentBrush = new SolidBrush(accent)) g.FillRectangle(accentBrush, card.X, card.Y, Ui.S(3), card.Height);
+
+                    int tx = card.X + Ui.S(11);
+                    string stamp = row.TimeText + "  ·  " + row.KindText;
+                    TextRenderer.DrawText(g, stamp, fontSmall, new Rectangle(tx, y + Ui.S(6), textW, Ui.S(16)), Color.FromArgb(140, 166, 190), single | TextFormatFlags.VerticalCenter);
+                    if (!string.IsNullOrEmpty(row.HealthText))
+                    {
+                        Size badgeSize = TextRenderer.MeasureText(g, row.HealthText, fontSmall, new Size(1000, Ui.S(100)),
+                            TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+                        int badgeW = Math.Min(textW / 2, badgeSize.Width + Ui.S(6));
+                        TextRenderer.DrawText(g, row.HealthText, fontSmall, new Rectangle(tx + textW - badgeW, y + Ui.S(6), badgeW, Ui.S(16)), accent, right);
+                    }
+                    TextRenderer.DrawText(g, row.Title, fontLabel, new Rectangle(tx, y + Ui.S(23), textW, Ui.S(18)), Color.FromArgb(230, 240, 248), single);
+                    if (!string.IsNullOrEmpty(row.Detail) && row.DetailHeight > 0)
+                    {
+                        Rectangle detailRect = new Rectangle(tx, y + Ui.S(44), textW, row.DetailHeight);
+                        TextRenderer.DrawText(g, row.Detail, fontSmall, detailRect, Color.FromArgb(163, 184, 204), detailFlags);
+                    }
+                }
+                y += row.Height + Ui.S(6);
+            }
+            if (maxScroll > 0)
+            {
+                int trackH = Math.Max(Ui.S(20), ClientSize.Height - Ui.S(6));
+                int thumbH = Math.Max(Ui.S(20), (int)(trackH * (double)ClientSize.Height / (ClientSize.Height + maxScroll)));
+                int thumbY = 3 + (int)((trackH - thumbH) * (double)scrollOffset / maxScroll);
+                using (SolidBrush track = new SolidBrush(Color.FromArgb(16, 30, 47))) g.FillRectangle(track, w - Ui.S(4), Ui.S(3), Ui.S(3), trackH);
+                using (SolidBrush thumb = new SolidBrush(Color.FromArgb(64, 120, 170))) g.FillRectangle(thumb, w - Ui.S(5), thumbY, Ui.S(5), thumbH);
+            }
         }
     }
 
@@ -1788,7 +2112,7 @@ namespace DshFloatWidget
             using (Pen p = new Pen(borderColor, 1f))
             {
                 g.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
-                using (SolidBrush rail = new SolidBrush(AkTokens.Info)) g.FillRectangle(rail, 0, 1, 2, Math.Max(1, Height - 2));
+                using (SolidBrush rail = new SolidBrush(AkTokens.Info)) g.FillRectangle(rail, 0, 1, Ui.S(2), Math.Max(1, Height - Ui.S(2)));
             }
         }
     }
@@ -2015,7 +2339,7 @@ namespace DshFloatWidget
             AutoScaleMode = AutoScaleMode.None;
             BackColor = Color.FromArgb(5, 8, 13);
             ForeColor = Color.FromArgb(230, 240, 248);
-            Font = new Font("Microsoft YaHei UI", 9f);
+            Font = Ui.Font("Microsoft YaHei UI", 9F, FontStyle.Regular);
             KeyPreview = true;
             ClientSize = new Size((int)(360 * s), (int)(370 * s));
 
@@ -2042,12 +2366,24 @@ namespace DshFloatWidget
                 Controls.Add(b);
             }
 
-            input.SetBounds((int)(12 * s), (int)(250 * s), (int)(336 * s), (int)(24 * s));
-            input.BackColor = Color.FromArgb(13, 21, 33);
+            AkPanel inputBox = new AkPanel();
+            inputBox.SetBounds((int)(12 * s), (int)(248 * s), (int)(336 * s), (int)(34 * s));
+            inputBox.BackColor = Color.FromArgb(13, 21, 33);
+            inputBox.BorderColor = AkTokens.Line;
+            inputBox.AccentColor = AkTokens.LineQuiet;
+            inputBox.FocusAccent = DsHud.Cargo;
+            inputBox.CutBottomRight = 8;
+            input.BackColor = inputBox.BackColor;
             input.ForeColor = ForeColor;
-            input.BorderStyle = BorderStyle.FixedSingle;
+            input.BorderStyle = BorderStyle.None;
             input.MaxLength = 4000;
-            Controls.Add(input);
+            inputBox.Controls.Add(input);
+            input.Width = inputBox.Width - (int)(20 * s);
+            input.Location = new Point((int)(10 * s), Math.Max(0, (inputBox.Height - input.PreferredHeight) / 2));
+            input.GotFocus += delegate { inputBox.FocusedLook = true; inputBox.Invalidate(); };
+            input.LostFocus += delegate { inputBox.FocusedLook = false; inputBox.Invalidate(); };
+            inputBox.Click += delegate { input.Focus(); };
+            Controls.Add(inputBox);
 
             send = MakeButton("发送", Color.FromArgb(238, 162, 46), Color.FromArgb(5, 8, 13));
             send.SetBounds((int)(268 * s), (int)(290 * s), (int)(80 * s), (int)(30 * s));
@@ -2163,29 +2499,29 @@ namespace DshFloatWidget
             g.Restore(saved);
             int w = Width, hh = (int)(40 * s);
             using (SolidBrush head = new SolidBrush(Color.FromArgb(frost > 0 || wallpaper != null ? 150 : 255, 8, 13, 21))) g.FillRectangle(head, 0, 0, w, hh);
-            using (SolidBrush dot = new SolidBrush(DsHud.Chiral)) g.FillRectangle(dot, 13 * s, 16 * s, 9 * s, 9 * s);
-            using (Font title = new Font("Microsoft YaHei UI", 10.5f, FontStyle.Bold))
+            using (SolidBrush dot = new SolidBrush(DsHud.Chiral)) g.FillRectangle(dot, 12 * s, 16 * s, 9 * s, 9 * s);
+            using (Font title = Ui.Font("Microsoft YaHei UI", 10.5F, FontStyle.Bold))
                 TextRenderer.DrawText(g, "DSH 截图", title, new Rectangle((int)(29 * s), 0, w / 2, hh), ForeColor, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
-            using (LinearGradientBrush lb = new LinearGradientBrush(new Rectangle(0, hh - 3, Math.Max(1, w), 3), DsHud.Chiral, Color.FromArgb(20, DsHud.Chiral), 0f))
+            using (LinearGradientBrush lb = new LinearGradientBrush(new Rectangle(0, hh - Ui.S(3), Math.Max(1, w), Ui.S(3)), DsHud.Chiral, Color.FromArgb(20, DsHud.Chiral), 0f))
             using (Pen hair = new Pen(lb, 1F)) g.DrawLine(hair, 0, hh - 1, w, hh - 1);
             float gx = ((Environment.TickCount & int.MaxValue) % 3600) / 3600f * (w + 120) - 60;
             for (int i = 0; i < 6; i++)
                 using (SolidBrush b = new SolidBrush(Color.FromArgb(230 - i * 38, 170, 225, 255)))
-                    g.FillRectangle(b, gx - i * 7, hh - 2, 7, 2);
+                    g.FillRectangle(b, gx - i * Ui.F(7f), hh - Ui.S(2), Ui.F(7f), Ui.S(2));
             using (SolidBrush tag = new SolidBrush(DsHud.Cargo))
             {
-                g.FillRectangle(tag, 0, hh - 3, 28, 3);
-                g.FillRectangle(tag, 32, hh - 3, 6, 3);
+                g.FillRectangle(tag, 0, hh - Ui.S(3), Ui.S(28), Ui.S(3));
+                g.FillRectangle(tag, Ui.S(32), hh - Ui.S(3), Ui.S(6), Ui.S(3));
             }
             using (Pen tick = new Pen(Color.FromArgb(60, DsHud.Chiral), 1F))
-                for (int x = 48; x < w; x += 8) g.DrawLine(tick, x, hh - (x % 40 == 8 ? 5 : 3), x, hh - 2);
+                for (int i = 6; Ui.S(i * 8) < w; i++) g.DrawLine(tick, Ui.S(i * 8), hh - (i % 5 == 1 ? Ui.S(5) : Ui.S(3)), Ui.S(i * 8), hh - Ui.S(2));
 
             DsHud.Brackets(g, new Rectangle((int)(8 * s), (int)(48 * s), (int)(344 * s), (int)(178 * s)), (int)(10 * s), DsHud.Chiral);
 
             g.SmoothingMode = SmoothingMode.AntiAlias;
             using (GraphicsPath path = FramePath(-1))
             using (Pen pen = new Pen(Color.FromArgb(36, 76, 118), 1F)) g.DrawPath(pen, path);
-            using (Pen brand = new Pen(DsHud.Cargo, 2F)) g.DrawLine(brand, 0, Height - 3, 0, Height - 1 - (int)(14 * s));
+            using (Pen brand = new Pen(DsHud.Cargo, Ui.F(2f))) g.DrawLine(brand, 0, Height - Ui.S(3), 0, Height - 1 - (int)(14 * s));
         }
 
         private async Task DoSend()
@@ -2243,6 +2579,8 @@ namespace DshFloatWidget
         private Font fontInput;
         private Font fontButton;
         private Font fontProgress;
+        private Font fontReportTitle;
+        private Font fontReportSub;
 
         // Header
         private Panel pnlHeader;
@@ -2286,6 +2624,11 @@ namespace DshFloatWidget
         private Label lblGlassLabel;
         private Label lblGlassValue;
         private AkSlider sliderGlass;
+        private AkPanel pnlReportIntervalCard;
+        private Label lblReportIntervalTitle;
+        private Label lblReportIntervalValue;
+        private Label lblReportIntervalDesc;
+        private AkSlider sliderReportInterval;
         private AkPanel pnlBgCard;
         private Label lblBgTitle;
         private Label lblBgStatus;
@@ -2295,6 +2638,24 @@ namespace DshFloatWidget
         private AkButton btnBgReset;
         private Label lblSettingsHint;
         private AkButton btnSettingsDone;
+
+        // Progress report overlay
+        private Panel pnlReport;
+        private AkPanel pnlReportSummary;
+        private Label lblReportHeader;
+        private Label lblReportSub;
+        private Label lblReportModel;
+        private Label lblReportHealth;
+        private Label lblReportTitle;
+        private Label lblReportDetail;
+        private Label lblReportNote;
+        private AkButton btnReportRefresh;
+        private AkButton btnReportClose;
+        private ProgressReportTimeline reportTimeline;
+        private Dictionary<string, object> lastProgressReport;
+        private bool reportOpen = false;
+        private string reportNotice = string.Empty;
+        private DateTime reportNoticeUntil = DateTime.MinValue;
 
         private const int EdgeSnapDistance = 20;
         private const int EdgeReleaseDistance = 10;
@@ -2349,6 +2710,11 @@ namespace DshFloatWidget
         private bool syncingOpacity = false;
         private int glassStrength = DefaultGlassStrength;
         private bool syncingGlass = false;
+        private const int MinReportIntervalMinutes = 1;
+        private const int MaxReportIntervalMinutes = 60;
+        private const int DefaultReportIntervalSeconds = 60;
+        private int reportIntervalSeconds = DefaultReportIntervalSeconds;
+        private bool syncingReportInterval = false;
         private string backgroundImagePath = string.Empty;
         private Image backgroundBitmap;
         private int lockedAnchorX = int.MinValue;
@@ -2504,17 +2870,19 @@ namespace DshFloatWidget
             this.startOpen = startOpen;
             Log("construct startOpen=" + startOpen);
 
-            fontNormal = new Font("Microsoft YaHei UI", 9F, FontStyle.Regular);
-            fontBold = new Font("Microsoft YaHei UI", 9.2F, FontStyle.Bold);
-            fontTitle = new Font("Microsoft YaHei UI", 10.2F, FontStyle.Bold);
-            fontSmall = new Font("Microsoft YaHei UI", 8.5F, FontStyle.Regular);
-            fontInput = new Font("Microsoft YaHei UI", 9.2F, FontStyle.Regular);
-            fontButton = new Font("Microsoft YaHei UI", 9.2F, FontStyle.Bold);
-            fontProgress = new Font("Microsoft YaHei UI", 8.2F, FontStyle.Bold);
-            fontModelMeta = new Font("Microsoft YaHei UI", 7.6F, FontStyle.Regular);
+            fontNormal = Ui.Font("Microsoft YaHei UI", 9F, FontStyle.Regular);
+            fontBold = Ui.Font("Microsoft YaHei UI", 9.2F, FontStyle.Bold);
+            fontTitle = Ui.Font("Microsoft YaHei UI", 10.2F, FontStyle.Bold);
+            fontSmall = Ui.Font("Microsoft YaHei UI", 8.5F, FontStyle.Regular);
+            fontInput = Ui.Font("Microsoft YaHei UI", 9.2F, FontStyle.Regular);
+            fontButton = Ui.Font("Microsoft YaHei UI", 9.2F, FontStyle.Bold);
+            fontProgress = Ui.Font("Microsoft YaHei UI", 8.2F, FontStyle.Bold);
+            fontModelMeta = Ui.Font("Microsoft YaHei UI", 7.6F, FontStyle.Regular);
+            fontReportTitle = Ui.Font("Microsoft YaHei UI", 11.2F, FontStyle.Bold);
+            fontReportSub = Ui.Font("Microsoft YaHei UI", 8.2F, FontStyle.Bold);
 
             FormBorderStyle = FormBorderStyle.None;
-            AutoScaleMode = AutoScaleMode.Dpi;
+            AutoScaleMode = AutoScaleMode.None;
             ShowInTaskbar = false;
             TopMost = true;
             StartPosition = FormStartPosition.Manual;
@@ -2523,8 +2891,8 @@ namespace DshFloatWidget
             Text = AppTitle;
             KeyPreview = true;
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-            Width = 300;
-            Height = 52;
+            Width = Ui.S(300);
+            Height = Ui.S(52);
             Opacity = 1.0;
             try { Icon = LoadSettings(); } catch { }
             BuildUi();
@@ -2554,7 +2922,7 @@ namespace DshFloatWidget
             {
                 if (cameraTab != null && !capturing && cameraTab.Opacity != Opacity) { cameraTab.Opacity = Opacity; SyncTaskTabs(); }
                 if (Visible && WindowState == FormWindowState.Normal && pnlHeader != null)
-                    pnlHeader.Invalidate(new Rectangle(0, pnlHeader.Height - 6, pnlHeader.Width, 6), false);
+                    pnlHeader.Invalidate(new Rectangle(0, pnlHeader.Height - Ui.S(6), pnlHeader.Width, Ui.S(6)), false);
             };
             glintTimer.Start();
             FormClosed += delegate { glintTimer.Dispose(); };
@@ -2574,10 +2942,6 @@ namespace DshFloatWidget
         private ShotAskForm shotAsk;
         private bool capturing;
 
-        private float UiScale()
-        {
-            using (Graphics g = CreateGraphics()) return g.DpiX / 96f;
-        }
 
         private void SyncCameraTab()
         {
@@ -2590,7 +2954,7 @@ namespace DshFloatWidget
                 cameraTab.Owner = this;
                 cameraTab.MouseClick += async delegate(object o, MouseEventArgs e) { if (e.Button == MouseButtons.Left) await CaptureAndAsk(); };
             }
-            float s = UiScale();
+            float s = Ui.K;
             Size size = new Size((int)(46 * s), (int)(40 * s));
             Rectangle area = Screen.FromControl(this).WorkingArea;
             int x = Left - size.Width + 1; // 压住 1px 窗框，无缝相连
@@ -2636,7 +3000,7 @@ namespace DshFloatWidget
                 SyncCameraTab();
             }
             if (shot == null) { SetFootOverride("截图失败：" + error, true, 5.0); return; }
-            float s = UiScale();
+            float s = Ui.K;
             shotAsk = new ShotAskForm(shot, s);
             shotAsk.Submit = SendShot;
             Rectangle area = screen.WorkingArea;
@@ -2748,7 +3112,7 @@ namespace DshFloatWidget
                 created.MouseClick += async delegate(object o, MouseEventArgs e) { if (e.Button == MouseButtons.Left) await OpenTask(((TaskTab)o).SessionId); };
                 taskTabs.Add(created);
             }
-            float s = count > 0 ? UiScale() : 1f;
+            float s = count > 0 ? Ui.K : 1f;
             for (int i = 0; i < taskTabs.Count; i++)
             {
                 TaskTab tab = taskTabs[i];
@@ -2792,7 +3156,7 @@ namespace DshFloatWidget
             // ---------- Header ----------
             pnlHeader = new Panel();
             pnlHeader.Dock = DockStyle.Top;
-            pnlHeader.Height = 40;
+            pnlHeader.Height = Ui.S(40);
             pnlHeader.BackColor = HeaderBg;
             Controls.Add(pnlHeader);
             pnlHeader.Paint += HeaderPaint;
@@ -2802,11 +3166,11 @@ namespace DshFloatWidget
             lblDot = new Label();
             lblDot.AutoSize = false;
             lblDot.Text = "■";
-            lblDot.Font = new Font("Segoe UI Symbol", 7.5F, FontStyle.Regular);
+            lblDot.Font = Ui.Font("Segoe UI Symbol", 7.5F, FontStyle.Regular);
             lblDot.ForeColor = TextMuted;
             lblDot.BackColor = HeaderBg;
-            lblDot.Size = new Size(12, 18);
-            lblDot.Location = new Point(14, 13);
+            lblDot.Size = new Size(Ui.S(12), Ui.S(18));
+            lblDot.Location = new Point(Ui.S(14), Ui.S(13));
             lblDot.TextAlign = ContentAlignment.MiddleCenter;
             AttachDragSurface(lblDot);
             lblDot.DoubleClick += delegate { SetExpanded(!expanded); };
@@ -2818,15 +3182,15 @@ namespace DshFloatWidget
             lblTitle.Font = fontTitle;
             lblTitle.ForeColor = TextMain;
             lblTitle.BackColor = HeaderBg;
-            lblTitle.Location = new Point(32, 9);
-            lblTitle.Height = 24;
+            lblTitle.Location = new Point(Ui.S(32), Ui.S(9));
+            lblTitle.Height = Ui.S(24);
             lblTitle.TextAlign = ContentAlignment.MiddleLeft;
             lblTitle.Text = AppTitle;
             AttachDragSurface(lblTitle);
             lblTitle.DoubleClick += delegate { SetExpanded(!expanded); };
             pnlHeader.Controls.Add(lblTitle);
 
-            btnResident = MakeHeaderButton("常驻", 42);
+            btnResident = MakeHeaderButton("常驻", Ui.S(42));
             btnResident.AccessibleName = "切换常驻";
             btnResident.Click += delegate
             {
@@ -2837,7 +3201,7 @@ namespace DshFloatWidget
             };
             pnlHeader.Controls.Add(btnResident);
 
-            btnLock = MakeHeaderButton("锁定", 42);
+            btnLock = MakeHeaderButton("锁定", Ui.S(42));
             btnLock.AccessibleName = "锁定窗口位置";
             btnLock.Click += delegate
             {
@@ -2860,21 +3224,21 @@ namespace DshFloatWidget
             };
             pnlHeader.Controls.Add(btnLock);
 
-            btnSettings = MakeHeaderButton("⚙", 28);
+            btnSettings = MakeHeaderButton("⚙", Ui.S(28));
             btnSettings.AccessibleName = "设置";
-            btnSettings.Font = new Font("Segoe UI Symbol", 9.5F, FontStyle.Bold);
+            btnSettings.Font = Ui.Font("Segoe UI Symbol", 9.5F, FontStyle.Bold);
             btnSettings.Click += delegate { SetSettingsOpen(pnlSettings != null && !pnlSettings.Visible); };
             pnlHeader.Controls.Add(btnSettings);
 
-            btnMode = MakeHeaderButton("□", 26);
+            btnMode = MakeHeaderButton("□", Ui.S(26));
             btnMode.AccessibleName = "展开或折叠悬浮窗";
-            btnMode.Font = new Font("Segoe UI Symbol", 8.2F, FontStyle.Bold);
+            btnMode.Font = Ui.Font("Segoe UI Symbol", 8.2F, FontStyle.Bold);
             btnMode.Click += delegate { SetExpanded(!expanded); };
             pnlHeader.Controls.Add(btnMode);
 
-            btnClose = MakeHeaderButton("×", 26);
+            btnClose = MakeHeaderButton("×", Ui.S(26));
             btnClose.AccessibleName = "关闭悬浮窗";
-            btnClose.Font = new Font("Segoe UI Symbol", 9F, FontStyle.Bold);
+            btnClose.Font = Ui.Font("Segoe UI Symbol", 9F, FontStyle.Bold);
             btnClose.Click += delegate { HandleCloseRequest(); };
             pnlHeader.Controls.Add(btnClose);
             pnlHeader.Resize += delegate { LayoutHeader(); };
@@ -2882,8 +3246,8 @@ namespace DshFloatWidget
             // ---------- Body ----------
             pnlBody = new Panel();
             pnlBody.BackColor = Bg;
-            pnlBody.Location = new Point(0, 40);
-            pnlBody.Size = new Size(300, 12);
+            pnlBody.Location = new Point(0, Ui.S(40));
+            pnlBody.Size = new Size(Ui.S(300), Ui.S(12));
             Controls.Add(pnlBody);
 
             // Chat panel
@@ -2896,15 +3260,15 @@ namespace DshFloatWidget
             cboSession.DropDownStyle = ComboBoxStyle.DropDownList;
             cboSession.FlatStyle = FlatStyle.Flat;
             cboSession.DrawMode = DrawMode.OwnerDrawFixed;
-            cboSession.ItemHeight = 23;
+            cboSession.ItemHeight = Ui.S(23);
             cboSession.BackColor = Color.FromArgb(11, 19, 31);
             cboSession.ForeColor = TextMain;
             cboSession.Font = fontNormal;
-            cboSession.Location = new Point(13, 8);
-            cboSession.Size = new Size(334, 26);
+            cboSession.Location = new Point(Ui.S(12), Ui.S(8));
+            cboSession.Size = new Size(Ui.S(334), Ui.S(26));
             cboSession.IntegralHeight = false;
             cboSession.MaxDropDownItems = 10;
-            cboSession.DropDownHeight = 260;
+            cboSession.DropDownHeight = Ui.S(260);
             cboSession.TabStop = false;
             cboSession.TabStop = true;
             cboSession.TabIndex = 0;
@@ -2922,8 +3286,8 @@ namespace DshFloatWidget
             lblModel.Font = fontSmall;
             lblModel.ForeColor = TextMuted;
             lblModel.BackColor = Bg;
-            lblModel.Location = new Point(13, 40);
-            lblModel.Size = new Size(46, 20);
+            lblModel.Location = new Point(Ui.S(13), Ui.S(40));
+            lblModel.Size = new Size(Ui.S(46), Ui.S(20));
             lblModel.Text = "模型";
             lblModel.TextAlign = ContentAlignment.MiddleLeft;
             pnlChat.Controls.Add(lblModel);
@@ -2932,15 +3296,15 @@ namespace DshFloatWidget
             cboModel.DropDownStyle = ComboBoxStyle.DropDownList;
             cboModel.FlatStyle = FlatStyle.Flat;
             cboModel.DrawMode = DrawMode.OwnerDrawFixed;
-            cboModel.ItemHeight = 23;
+            cboModel.ItemHeight = Ui.S(23);
             cboModel.BackColor = Color.FromArgb(11, 19, 31);
             cboModel.ForeColor = TextMain;
             cboModel.Font = fontNormal;
-            cboModel.Location = new Point(60, 36);
-            cboModel.Size = new Size(287, 26);
+            cboModel.Location = new Point(Ui.S(60), Ui.S(36));
+            cboModel.Size = new Size(Ui.S(287), Ui.S(26));
             cboModel.IntegralHeight = false;
             cboModel.MaxDropDownItems = 12;
-            cboModel.DropDownHeight = 300;
+            cboModel.DropDownHeight = Ui.S(300);
             cboModel.TabStop = false;
             cboModel.TabStop = true;
             cboModel.TabIndex = 1;
@@ -2958,8 +3322,8 @@ namespace DshFloatWidget
             lblModelMeta.Font = fontModelMeta;
             lblModelMeta.ForeColor = Color.FromArgb(168, 178, 184);
             lblModelMeta.BackColor = Bg;
-            lblModelMeta.Location = new Point(13, 62);
-            lblModelMeta.Size = new Size(314, 17);
+            lblModelMeta.Location = new Point(Ui.S(12), Ui.S(62));
+            lblModelMeta.Size = new Size(Ui.S(314), Ui.S(17));
             lblModelMeta.Text = string.Empty;
             pnlChat.Controls.Add(lblModelMeta);
 
@@ -2969,22 +3333,26 @@ namespace DshFloatWidget
             chatFrame.AccentColor = Orange;
             chatFrame.RailWidth = 2;
             chatFrame.CutBottomRight = 10;
-            chatFrame.Location = new Point(12, 82);
-            chatFrame.Size = new Size(336, 302);
+            chatFrame.Location = new Point(Ui.S(12), Ui.S(82));
+            chatFrame.Size = new Size(Ui.S(336), Ui.S(302));
             chatFrame.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
             pnlChat.Controls.Add(chatFrame);
 
             chatView = new ChatView(fontNormal, fontBold, SurfaceInverse, TextMain, TextMuted);
-            chatView.Location = new Point(13, 9);
-            chatView.Size = new Size(312, 284);
+            chatView.Location = new Point(Ui.S(13), Ui.S(9));
+            chatView.Size = new Size(Ui.S(312), Ui.S(284));
             chatView.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
             chatView.TabIndex = 2;
             chatFrame.Controls.Add(chatView);
 
             progressPanel = new RunProgressStrip(fontProgress, fontSmall);
-            progressPanel.Location = new Point(12, 9);
-            progressPanel.Size = new Size(312, 28);
+            progressPanel.Location = new Point(Ui.S(12), Ui.S(9));
+            progressPanel.Size = new Size(Ui.S(312), Ui.S(28));
             progressPanel.Visible = false;
+            progressPanel.Cursor = Cursors.Hand;
+            progressPanel.AccessibleName = "运行进度（点击查看进展汇报）";
+            progressPanel.AccessibleDescription = "点击打开当前模型的进展汇报";
+            progressPanel.Click += delegate { SetReportOpen(!reportOpen); };
             chatFrame.Controls.Add(progressPanel);
             progressPanel.BringToFront();
 
@@ -2994,8 +3362,8 @@ namespace DshFloatWidget
             pnlInput.AccentColor = AccentLight;
             pnlInput.FocusAccent = Accent;
             pnlInput.CutBottomRight = 8;
-            pnlInput.Location = new Point(12, 350);
-            pnlInput.Size = new Size(336, 42);
+            pnlInput.Location = new Point(Ui.S(12), Ui.S(350));
+            pnlInput.Size = new Size(Ui.S(336), Ui.S(42));
             pnlInput.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
             pnlChat.Controls.Add(pnlInput);
 
@@ -3009,8 +3377,8 @@ namespace DshFloatWidget
             tbInput.BackColor = BgCard;
             tbInput.ForeColor = TextMain;
             tbInput.Font = fontInput;
-            tbInput.Location = new Point(12, 9);
-            tbInput.Size = new Size(248, 24);
+            tbInput.Location = new Point(Ui.S(12), Ui.S(9));
+            tbInput.Size = new Size(Ui.S(248), Ui.S(24));
             tbInput.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
             tbInput.Enter += delegate { if (pnlInput != null) pnlInput.FocusedLook = true; };
             tbInput.Leave += delegate { if (pnlInput != null) pnlInput.FocusedLook = false; };
@@ -3025,10 +3393,10 @@ namespace DshFloatWidget
             tbInput.TextChanged += delegate { if (pnlChat != null) LayoutAll(); };
             pnlInput.Controls.Add(tbInput);
 
-            btnSend = MakeButton("发送", Accent, Color.White, 62, 30, true);
+            btnSend = MakeButton("发送", Accent, Color.White, Ui.S(62), Ui.S(30), true);
             btnSend.TabIndex = 4;
             btnSend.AccessibleName = "发送消息";
-            btnSend.Location = new Point(266, 6);
+            btnSend.Location = new Point(Ui.S(266), Ui.S(6));
             btnSend.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             btnSend.Click += delegate { SendFromInput(); };
             pnlInput.Controls.Add(btnSend);
@@ -3040,8 +3408,8 @@ namespace DshFloatWidget
             lblFoot.ForeColor = TextMuted;
             lblFoot.BackColor = Bg;
             lblFoot.Font = fontSmall;
-            lblFoot.Location = new Point(14, 400);
-            lblFoot.Size = new Size(332, 18);
+            lblFoot.Location = new Point(Ui.S(14), Ui.S(400));
+            lblFoot.Size = new Size(Ui.S(332), Ui.S(18));
             lblFoot.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
             lblFoot.TextAlign = ContentAlignment.MiddleLeft;
             pnlChat.Controls.Add(lblFoot);
@@ -3055,33 +3423,34 @@ namespace DshFloatWidget
 
             lblPendingTag = new Label();
             lblPendingTag.AutoSize = false;
-            lblPendingTag.Font = new Font("Microsoft YaHei UI", 8.4F, FontStyle.Bold);
+            lblPendingTag.Font = fontReportTitle;
+            lblPendingTag.TextAlign = ContentAlignment.MiddleLeft;
             lblPendingTag.ForeColor = Amber;
             lblPendingTag.BackColor = Bg;
-            lblPendingTag.Location = new Point(14, 8);
-            lblPendingTag.Size = new Size(334, 18);
+            lblPendingTag.Location = new Point(Ui.S(14), Ui.S(8));
+            lblPendingTag.Size = new Size(Ui.S(334), Ui.S(18));
             lblPendingTag.Text = "需要你的许可";
             pnlPending.Controls.Add(lblPendingTag);
 
             lblPendingTitle = new Label();
             lblPendingTitle.AutoSize = false;
             lblPendingTitle.AutoEllipsis = true;
-            lblPendingTitle.Font = new Font("Microsoft YaHei UI", 11.2F, FontStyle.Bold);
+            lblPendingTitle.Font = fontTitle;
             lblPendingTitle.ForeColor = TextMain;
             lblPendingTitle.BackColor = Bg;
-            lblPendingTitle.Location = new Point(14, 28);
-            lblPendingTitle.Size = new Size(334, 42);
+            lblPendingTitle.Location = new Point(Ui.S(14), Ui.S(28));
+            lblPendingTitle.Size = new Size(Ui.S(334), Ui.S(42));
             lblPendingTitle.Text = string.Empty;
             pnlPending.Controls.Add(lblPendingTitle);
 
             lblPendingDetail = new Label();
             lblPendingDetail.AutoSize = false;
             lblPendingDetail.AutoEllipsis = true;
-            lblPendingDetail.Font = new Font("Microsoft YaHei UI", 8.7F, FontStyle.Regular);
+            lblPendingDetail.Font = Ui.Font("Microsoft YaHei UI", 8.7F, FontStyle.Regular);
             lblPendingDetail.ForeColor = TextMuted;
             lblPendingDetail.BackColor = Bg;
-            lblPendingDetail.Location = new Point(14, 72);
-            lblPendingDetail.Size = new Size(334, 52);
+            lblPendingDetail.Location = new Point(Ui.S(14), Ui.S(72));
+            lblPendingDetail.Size = new Size(Ui.S(334), Ui.S(52));
             lblPendingDetail.Text = string.Empty;
             pnlPending.Controls.Add(lblPendingDetail);
 
@@ -3090,15 +3459,16 @@ namespace DshFloatWidget
             flowOptions.WrapContents = true;
             flowOptions.AutoScroll = true;
             flowOptions.BackColor = Bg;
-            flowOptions.Location = new Point(9, 130);
-            flowOptions.Size = new Size(344, 136);
+            flowOptions.Location = new Point(Ui.S(9), Ui.S(130));
+            flowOptions.Size = new Size(Ui.S(344), Ui.S(136));
             flowOptions.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
             pnlPending.Controls.Add(flowOptions);
+            flowOptions.HandleCreated += delegate { try { SetWindowTheme(flowOptions.Handle, "DarkMode_Explorer", null); } catch { } };
 
             pnlCustom = new Panel();
             pnlCustom.BackColor = Bg;
-            pnlCustom.Location = new Point(12, 272);
-            pnlCustom.Size = new Size(338, 50);
+            pnlCustom.Location = new Point(Ui.S(12), Ui.S(272));
+            pnlCustom.Size = new Size(Ui.S(338), Ui.S(50));
             pnlCustom.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
             pnlPending.Controls.Add(pnlCustom);
 
@@ -3107,7 +3477,7 @@ namespace DshFloatWidget
             lblCustomLabel.Font = fontSmall;
             lblCustomLabel.ForeColor = TextMuted;
             lblCustomLabel.BackColor = Bg;
-            lblCustomLabel.Location = new Point(2, 0);
+            lblCustomLabel.Location = new Point(Ui.S(2), 0);
             lblCustomLabel.Text = "其他回答（可直接输入）";
             pnlCustom.Controls.Add(lblCustomLabel);
 
@@ -3116,8 +3486,8 @@ namespace DshFloatWidget
             customBox.BorderColor = Color.FromArgb(32, 64, 98);
             customBox.AccentColor = Color.FromArgb(28, 92, 160);
             customBox.CutBottomRight = 6;
-            customBox.Location = new Point(0, 18);
-            customBox.Size = new Size(338, 34);
+            customBox.Location = new Point(0, Ui.S(18));
+            customBox.Size = new Size(Ui.S(338), Ui.S(34));
             customBox.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             pnlCustom.Controls.Add(customBox);
 
@@ -3128,8 +3498,8 @@ namespace DshFloatWidget
             tbCustom.BackColor = BgCard;
             tbCustom.ForeColor = TextMain;
             tbCustom.Font = fontInput;
-            tbCustom.Location = new Point(9, 7);
-            tbCustom.Size = new Size(260, 20);
+            tbCustom.Location = new Point(Ui.S(9), Ui.S(7));
+            tbCustom.Size = new Size(Ui.S(230), Ui.S(20));
             tbCustom.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             tbCustom.KeyDown += delegate (object sender, KeyEventArgs e)
             {
@@ -3137,10 +3507,10 @@ namespace DshFloatWidget
             };
             customBox.Controls.Add(tbCustom);
 
-            btnSubmit = MakeButton("发送回答", Accent, Color.White, 72, 28, true);
+            btnSubmit = MakeButton("发送回答", Accent, Color.White, Ui.S(90), Ui.S(28), true);
             btnSubmit.TabIndex = 1;
             btnSubmit.AccessibleName = "提交回答";
-            btnSubmit.Location = new Point(262, 3);
+            btnSubmit.Location = new Point(Ui.S(244), Ui.S(3));
             btnSubmit.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             btnSubmit.Click += delegate { SubmitCustomOrMulti(); };
             customBox.Controls.Add(btnSubmit);
@@ -3157,8 +3527,8 @@ namespace DshFloatWidget
             btnDelegate.TabStop = true;
             btnDelegate.TabIndex = 2;
             btnDelegate.AccessibleName = "在 DSH 中处理";
-            btnDelegate.Location = new Point(12, 398);
-            btnDelegate.Size = new Size(338, 24);
+            btnDelegate.Location = new Point(Ui.S(12), Ui.S(398));
+            btnDelegate.Size = new Size(Ui.S(338), Ui.S(24));
             btnDelegate.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
             btnDelegate.Click += async delegate { await DelegatePending(); };
             pnlPending.Controls.Add(btnDelegate);
@@ -3174,9 +3544,9 @@ namespace DshFloatWidget
             lblSettingsTitle.AutoSize = false;
             lblSettingsTitle.BackColor = Bg;
             lblSettingsTitle.ForeColor = TextMain;
-            lblSettingsTitle.Font = new Font("Microsoft YaHei UI", 12.5F, FontStyle.Bold);
-            lblSettingsTitle.Location = new Point(14, 2);
-            lblSettingsTitle.Size = new Size(120, 31);
+            lblSettingsTitle.Font = fontReportTitle;
+            lblSettingsTitle.Location = new Point(Ui.S(12), Ui.S(2));
+            lblSettingsTitle.Size = new Size(Ui.S(120), Ui.S(31));
             lblSettingsTitle.Text = "设置";
             lblSettingsTitle.TextAlign = ContentAlignment.MiddleLeft;
             pnlSettings.Controls.Add(lblSettingsTitle);
@@ -3186,16 +3556,16 @@ namespace DshFloatWidget
             lblSettingsSub.BackColor = Bg;
             lblSettingsSub.ForeColor = TextMuted;
             lblSettingsSub.Font = fontSmall;
-            lblSettingsSub.Location = new Point(15, 33);
-            lblSettingsSub.Size = new Size(150, 17);
+            lblSettingsSub.Location = new Point(Ui.S(13), Ui.S(33));
+            lblSettingsSub.Size = new Size(Ui.S(150), Ui.S(17));
             lblSettingsSub.Text = "悬浮窗偏好";
             lblSettingsSub.TextAlign = ContentAlignment.MiddleLeft;
             pnlSettings.Controls.Add(lblSettingsSub);
 
-            btnTabFloat = MakeButton("悬浮窗", BgCard, TextMain, 92, 30, false);
+            btnTabFloat = MakeButton("悬浮窗", BgCard, TextMain, Ui.S(92), Ui.S(30), false);
             btnTabFloat.Click += delegate { SelectSettingsTab(false); };
             pnlSettings.Controls.Add(btnTabFloat);
-            btnTabShot = MakeButton("截图页", BgCard, TextMain, 92, 30, false);
+            btnTabShot = MakeButton("截图页", BgCard, TextMain, Ui.S(92), Ui.S(30), false);
             btnTabShot.Click += delegate { SelectSettingsTab(true); };
             pnlSettings.Controls.Add(btnTabShot);
 
@@ -3205,17 +3575,17 @@ namespace DshFloatWidget
             pnlSnapCard.AccentColor = AccentLight;
             pnlSnapCard.RailWidth = 2;
             pnlSnapCard.CutBottomRight = 8;
-            pnlSnapCard.Location = new Point(12, 50);
-            pnlSnapCard.Size = new Size(336, 94);
+            pnlSnapCard.Location = new Point(Ui.S(12), Ui.S(50));
+            pnlSnapCard.Size = new Size(Ui.S(336), Ui.S(94));
             pnlSettings.Controls.Add(pnlSnapCard);
 
             lblSnapTitle = new Label();
             lblSnapTitle.AutoSize = false;
             lblSnapTitle.BackColor = BgCard;
             lblSnapTitle.ForeColor = TextMain;
-            lblSnapTitle.Font = new Font("Microsoft YaHei UI", 10F, FontStyle.Bold);
-            lblSnapTitle.Location = new Point(14, 8);
-            lblSnapTitle.Size = new Size(150, 24);
+            lblSnapTitle.Font = Ui.Font("Microsoft YaHei UI", 10F, FontStyle.Bold);
+            lblSnapTitle.Location = new Point(Ui.S(14), Ui.S(8));
+            lblSnapTitle.Size = new Size(Ui.S(150), Ui.S(24));
             lblSnapTitle.Text = "贴边吸附";
             lblSnapTitle.TextAlign = ContentAlignment.MiddleLeft;
             pnlSnapCard.Controls.Add(lblSnapTitle);
@@ -3225,8 +3595,8 @@ namespace DshFloatWidget
             swSnap.BackColor = BgCard;
             swSnap.Text = "贴边吸附开关";
             swSnap.AccessibleName = "开启或关闭贴边吸附";
-            swSnap.Location = new Point(258, 8);
-            swSnap.Size = new Size(66, 26);
+            swSnap.Location = new Point(Ui.S(258), Ui.S(8));
+            swSnap.Size = new Size(Ui.S(66), Ui.S(26));
             swSnap.Click += delegate
             {
                 if (settingsForShot)
@@ -3250,8 +3620,8 @@ namespace DshFloatWidget
             lblSnapDesc.BackColor = BgCard;
             lblSnapDesc.ForeColor = TextMuted;
             lblSnapDesc.Font = fontSmall;
-            lblSnapDesc.Location = new Point(14, 34);
-            lblSnapDesc.Size = new Size(308, 54);
+            lblSnapDesc.Location = new Point(Ui.S(14), Ui.S(34));
+            lblSnapDesc.Size = new Size(Ui.S(308), Ui.S(54));
             lblSnapDesc.Text = "拖动悬浮窗靠近屏幕边缘时自动吸附；关闭后可自由停放。";
             lblSnapDesc.TextAlign = ContentAlignment.TopLeft;
             pnlSnapCard.Controls.Add(lblSnapDesc);
@@ -3262,17 +3632,17 @@ namespace DshFloatWidget
             pnlOpacityCard.AccentColor = AccentLight;
             pnlOpacityCard.RailWidth = 2;
             pnlOpacityCard.CutBottomRight = 8;
-            pnlOpacityCard.Location = new Point(12, 148);
-            pnlOpacityCard.Size = new Size(336, 112);
+            pnlOpacityCard.Location = new Point(Ui.S(12), Ui.S(148));
+            pnlOpacityCard.Size = new Size(Ui.S(336), Ui.S(112));
             pnlSettings.Controls.Add(pnlOpacityCard);
 
             lblOpacityTitle = new Label();
             lblOpacityTitle.AutoSize = false;
             lblOpacityTitle.BackColor = BgCard;
             lblOpacityTitle.ForeColor = TextMain;
-            lblOpacityTitle.Font = new Font("Microsoft YaHei UI", 10F, FontStyle.Bold);
-            lblOpacityTitle.Location = new Point(14, 5);
-            lblOpacityTitle.Size = new Size(180, 22);
+            lblOpacityTitle.Font = Ui.Font("Microsoft YaHei UI", 10F, FontStyle.Bold);
+            lblOpacityTitle.Location = new Point(Ui.S(14), Ui.S(5));
+            lblOpacityTitle.Size = new Size(Ui.S(180), Ui.S(22));
             lblOpacityTitle.Text = "窗口透明度";
             lblOpacityTitle.TextAlign = ContentAlignment.MiddleLeft;
             pnlOpacityCard.Controls.Add(lblOpacityTitle);
@@ -3281,9 +3651,9 @@ namespace DshFloatWidget
             lblOpacityValue.AutoSize = false;
             lblOpacityValue.BackColor = BgCard;
             lblOpacityValue.ForeColor = AccentLight;
-            lblOpacityValue.Font = new Font("Microsoft YaHei UI", 9F, FontStyle.Bold);
-            lblOpacityValue.Location = new Point(230, 5);
-            lblOpacityValue.Size = new Size(92, 22);
+            lblOpacityValue.Font = Ui.Font("Microsoft YaHei UI", 9F, FontStyle.Bold);
+            lblOpacityValue.Location = new Point(Ui.S(230), Ui.S(5));
+            lblOpacityValue.Size = new Size(Ui.S(92), Ui.S(22));
             lblOpacityValue.Text = "10%";
             lblOpacityValue.TextAlign = ContentAlignment.MiddleRight;
             pnlOpacityCard.Controls.Add(lblOpacityValue);
@@ -3293,8 +3663,8 @@ namespace DshFloatWidget
             sliderOpacity.Text = "窗口透明度";
             sliderOpacity.AccessibleName = "窗口透明度滑块";
             sliderOpacity.AccessibleDescription = "当前透明度 10%，数值越大越通透";
-            sliderOpacity.Location = new Point(12, 25);
-            sliderOpacity.Size = new Size(312, 24);
+            sliderOpacity.Location = new Point(Ui.S(12), Ui.S(25));
+            sliderOpacity.Size = new Size(Ui.S(312), Ui.S(24));
             sliderOpacity.Minimum = 0;
             sliderOpacity.Maximum = 100 - MinWindowOpacity;
             sliderOpacity.Value = 100 - opacityPercent;
@@ -3315,8 +3685,8 @@ namespace DshFloatWidget
             lblOpacityDesc.BackColor = BgCard;
             lblOpacityDesc.ForeColor = TextMuted;
             lblOpacityDesc.Font = fontSmall;
-            lblOpacityDesc.Location = new Point(14, 90);
-            lblOpacityDesc.Size = new Size(308, 18);
+            lblOpacityDesc.Location = new Point(Ui.S(14), Ui.S(90));
+            lblOpacityDesc.Size = new Size(Ui.S(308), Ui.S(18));
             lblOpacityDesc.Text = "越大越通透；毛玻璃越强越模糊。";
             lblOpacityDesc.TextAlign = ContentAlignment.MiddleLeft;
             pnlOpacityCard.Controls.Add(lblOpacityDesc);
@@ -3326,8 +3696,8 @@ namespace DshFloatWidget
             lblGlassLabel.BackColor = BgCard;
             lblGlassLabel.ForeColor = TextMain;
             lblGlassLabel.Font = fontNormal;
-            lblGlassLabel.Location = new Point(14, 48);
-            lblGlassLabel.Size = new Size(180, 18);
+            lblGlassLabel.Location = new Point(Ui.S(14), Ui.S(48));
+            lblGlassLabel.Size = new Size(Ui.S(180), Ui.S(18));
             lblGlassLabel.Text = "毛玻璃强度";
             lblGlassLabel.TextAlign = ContentAlignment.MiddleLeft;
             pnlOpacityCard.Controls.Add(lblGlassLabel);
@@ -3336,9 +3706,9 @@ namespace DshFloatWidget
             lblGlassValue.AutoSize = false;
             lblGlassValue.BackColor = BgCard;
             lblGlassValue.ForeColor = AccentLight;
-            lblGlassValue.Font = new Font("Microsoft YaHei UI", 9F, FontStyle.Bold);
-            lblGlassValue.Location = new Point(230, 48);
-            lblGlassValue.Size = new Size(92, 18);
+            lblGlassValue.Font = Ui.Font("Microsoft YaHei UI", 9F, FontStyle.Bold);
+            lblGlassValue.Location = new Point(Ui.S(230), Ui.S(48));
+            lblGlassValue.Size = new Size(Ui.S(92), Ui.S(18));
             lblGlassValue.Text = "60%";
             lblGlassValue.TextAlign = ContentAlignment.MiddleRight;
             pnlOpacityCard.Controls.Add(lblGlassValue);
@@ -3348,8 +3718,8 @@ namespace DshFloatWidget
             sliderGlass.Text = "毛玻璃强度";
             sliderGlass.AccessibleName = "毛玻璃强度滑块";
             sliderGlass.AccessibleDescription = "当前毛玻璃强度 60%，数值越大背景越模糊";
-            sliderGlass.Location = new Point(12, 65);
-            sliderGlass.Size = new Size(312, 24);
+            sliderGlass.Location = new Point(Ui.S(12), Ui.S(65));
+            sliderGlass.Size = new Size(Ui.S(312), Ui.S(24));
             sliderGlass.Minimum = 0;
             sliderGlass.Maximum = 100;
             sliderGlass.Value = glassStrength;
@@ -3366,30 +3736,93 @@ namespace DshFloatWidget
             };
             pnlOpacityCard.Controls.Add(sliderGlass);
 
+            pnlReportIntervalCard = new AkPanel();
+            pnlReportIntervalCard.BackColor = BgCard;
+            pnlReportIntervalCard.BorderColor = BorderColor;
+            pnlReportIntervalCard.AccentColor = AccentLight;
+            pnlReportIntervalCard.RailWidth = 2;
+            pnlReportIntervalCard.CutBottomRight = 8;
+            pnlReportIntervalCard.Location = new Point(Ui.S(12), Ui.S(264));
+            pnlReportIntervalCard.Size = new Size(Ui.S(336), Ui.S(84));
+            pnlSettings.Controls.Add(pnlReportIntervalCard);
+
+            lblReportIntervalTitle = new Label();
+            lblReportIntervalTitle.AutoSize = false;
+            lblReportIntervalTitle.BackColor = BgCard;
+            lblReportIntervalTitle.ForeColor = TextMain;
+            lblReportIntervalTitle.Font = Ui.Font("Microsoft YaHei UI", 10F, FontStyle.Bold);
+            lblReportIntervalTitle.Location = new Point(Ui.S(14), Ui.S(6));
+            lblReportIntervalTitle.Size = new Size(Ui.S(200), Ui.S(22));
+            lblReportIntervalTitle.Text = "进展汇报间隔";
+            lblReportIntervalTitle.TextAlign = ContentAlignment.MiddleLeft;
+            pnlReportIntervalCard.Controls.Add(lblReportIntervalTitle);
+
+            lblReportIntervalValue = new Label();
+            lblReportIntervalValue.AutoSize = false;
+            lblReportIntervalValue.BackColor = BgCard;
+            lblReportIntervalValue.ForeColor = AccentLight;
+            lblReportIntervalValue.Font = Ui.Font("Microsoft YaHei UI", 9F, FontStyle.Bold);
+            lblReportIntervalValue.Location = new Point(Ui.S(230), Ui.S(6));
+            lblReportIntervalValue.Size = new Size(Ui.S(92), Ui.S(22));
+            lblReportIntervalValue.Text = "1 分钟";
+            lblReportIntervalValue.TextAlign = ContentAlignment.MiddleRight;
+            pnlReportIntervalCard.Controls.Add(lblReportIntervalValue);
+
+            sliderReportInterval = new AkSlider();
+            sliderReportInterval.BackColor = BgCard;
+            sliderReportInterval.Text = "进展汇报间隔";
+            sliderReportInterval.AccessibleName = "进展汇报间隔滑块";
+            sliderReportInterval.AccessibleDescription = "当前每 1 分钟自动汇报一次，范围 1 到 60 分钟";
+            sliderReportInterval.Location = new Point(Ui.S(12), Ui.S(27));
+            sliderReportInterval.Size = new Size(Ui.S(312), Ui.S(24));
+            sliderReportInterval.Minimum = MinReportIntervalMinutes;
+            sliderReportInterval.Maximum = MaxReportIntervalMinutes;
+            sliderReportInterval.Value = reportIntervalSeconds / 60;
+            sliderReportInterval.ValueChanged += delegate
+            {
+                if (syncingReportInterval) return;
+                reportIntervalSeconds = ClampReportInterval(sliderReportInterval.Value * 60);
+                UpdateReportIntervalUi();
+                SaveSettings();
+                SetFootOverride("进展汇报间隔：" + FormatReportInterval(reportIntervalSeconds), false, 2.0);
+            };
+            pnlReportIntervalCard.Controls.Add(sliderReportInterval);
+
+            lblReportIntervalDesc = new Label();
+            lblReportIntervalDesc.AutoSize = false;
+            lblReportIntervalDesc.BackColor = BgCard;
+            lblReportIntervalDesc.ForeColor = TextMuted;
+            lblReportIntervalDesc.Font = fontSmall;
+            lblReportIntervalDesc.Location = new Point(Ui.S(14), Ui.S(54));
+            lblReportIntervalDesc.Size = new Size(Ui.S(308), Ui.S(22));
+            lblReportIntervalDesc.Text = "间隔越短越及时，点进度条看汇报。";
+            lblReportIntervalDesc.TextAlign = ContentAlignment.MiddleLeft;
+            pnlReportIntervalCard.Controls.Add(lblReportIntervalDesc);
+
             pnlBgCard = new AkPanel();
             pnlBgCard.BackColor = BgCard;
             pnlBgCard.BorderColor = BorderColor;
             pnlBgCard.AccentColor = Accent;
             pnlBgCard.RailWidth = 2;
             pnlBgCard.CutBottomRight = 8;
-            pnlBgCard.Location = new Point(12, 258);
-            pnlBgCard.Size = new Size(336, 116);
+            pnlBgCard.Location = new Point(Ui.S(12), Ui.S(352));
+            pnlBgCard.Size = new Size(Ui.S(336), Ui.S(116));
             pnlSettings.Controls.Add(pnlBgCard);
 
             lblBgTitle = new Label();
             lblBgTitle.AutoSize = false;
             lblBgTitle.BackColor = BgCard;
             lblBgTitle.ForeColor = TextMain;
-            lblBgTitle.Font = new Font("Microsoft YaHei UI", 10F, FontStyle.Bold);
-            lblBgTitle.Location = new Point(14, 6);
-            lblBgTitle.Size = new Size(200, 24);
+            lblBgTitle.Font = Ui.Font("Microsoft YaHei UI", 10F, FontStyle.Bold);
+            lblBgTitle.Location = new Point(Ui.S(14), Ui.S(6));
+            lblBgTitle.Size = new Size(Ui.S(200), Ui.S(24));
             lblBgTitle.Text = "聊天背景";
             lblBgTitle.TextAlign = ContentAlignment.MiddleLeft;
             pnlBgCard.Controls.Add(lblBgTitle);
 
             thumbBg = new BgThumbnail(Color.FromArgb(8, 13, 21), AkTokens.LineQuiet, fontSmall);
-            thumbBg.Location = new Point(14, 32);
-            thumbBg.Size = new Size(74, 50);
+            thumbBg.Location = new Point(Ui.S(14), Ui.S(32));
+            thumbBg.Size = new Size(Ui.S(74), Ui.S(50));
             pnlBgCard.Controls.Add(thumbBg);
 
             lblBgStatus = new Label();
@@ -3398,8 +3831,8 @@ namespace DshFloatWidget
             lblBgStatus.BackColor = BgCard;
             lblBgStatus.ForeColor = TextMain;
             lblBgStatus.Font = fontNormal;
-            lblBgStatus.Location = new Point(102, 30);
-            lblBgStatus.Size = new Size(220, 20);
+            lblBgStatus.Location = new Point(Ui.S(102), Ui.S(30));
+            lblBgStatus.Size = new Size(Ui.S(220), Ui.S(20));
             lblBgStatus.Text = "当前：默认深色背景";
             lblBgStatus.TextAlign = ContentAlignment.MiddleLeft;
             pnlBgCard.Controls.Add(lblBgStatus);
@@ -3409,23 +3842,23 @@ namespace DshFloatWidget
             lblBgDesc.BackColor = BgCard;
             lblBgDesc.ForeColor = TextMuted;
             lblBgDesc.Font = fontSmall;
-            lblBgDesc.Location = new Point(102, 52);
-            lblBgDesc.Size = new Size(220, 18);
+            lblBgDesc.Location = new Point(Ui.S(102), Ui.S(52));
+            lblBgDesc.Size = new Size(Ui.S(220), Ui.S(18));
             lblBgDesc.Text = "支持 PNG/JPG/BMP/GIF";
             lblBgDesc.TextAlign = ContentAlignment.TopLeft;
             pnlBgCard.Controls.Add(lblBgDesc);
 
-            btnBgUpload = MakeButton("选择图片…", BgCard, TextMain, 150, 30, false);
+            btnBgUpload = MakeButton("选择图片…", BgCard, TextMain, Ui.S(150), Ui.S(30), false);
             btnBgUpload.AccessibleName = "选择聊天背景图片";
-            btnBgUpload.Location = new Point(14, 84);
-            btnBgUpload.Size = new Size(150, 28);
+            btnBgUpload.Location = new Point(Ui.S(14), Ui.S(80));
+            btnBgUpload.Size = new Size(Ui.S(150), Ui.S(28));
             btnBgUpload.Click += async delegate { await ChooseBackgroundAsync(); };
             pnlBgCard.Controls.Add(btnBgUpload);
 
-            btnBgReset = MakeButton("恢复默认", BgCard, TextMain, 150, 30, false);
+            btnBgReset = MakeButton("恢复默认", BgCard, TextMain, Ui.S(150), Ui.S(30), false);
             btnBgReset.AccessibleName = "恢复默认聊天背景";
-            btnBgReset.Location = new Point(172, 84);
-            btnBgReset.Size = new Size(150, 28);
+            btnBgReset.Location = new Point(Ui.S(172), Ui.S(80));
+            btnBgReset.Size = new Size(Ui.S(150), Ui.S(28));
             btnBgReset.Click += async delegate { await ResetBackgroundAsync(); };
             pnlBgCard.Controls.Add(btnBgReset);
 
@@ -3434,18 +3867,136 @@ namespace DshFloatWidget
             lblSettingsHint.BackColor = Bg;
             lblSettingsHint.ForeColor = TextMuted;
             lblSettingsHint.Font = fontSmall;
-            lblSettingsHint.Location = new Point(14, 361);
-            lblSettingsHint.Size = new Size(332, 18);
+            lblSettingsHint.Location = new Point(Ui.S(14), Ui.S(361));
+            lblSettingsHint.Size = new Size(Ui.S(332), Ui.S(18));
             lblSettingsHint.Text = string.Empty;
             lblSettingsHint.Visible = false;
             lblSettingsHint.TextAlign = ContentAlignment.TopLeft;
             pnlSettings.Controls.Add(lblSettingsHint);
 
-            btnSettingsDone = MakeButton("完成", Accent, Color.White, 336, 34, true);
+            btnSettingsDone = MakeButton("完成", Accent, Color.White, Ui.S(336), Ui.S(34), true);
             btnSettingsDone.AccessibleName = "完成设置";
-            btnSettingsDone.Location = new Point(12, 384);
+            btnSettingsDone.Location = new Point(Ui.S(12), Ui.S(384));
             btnSettingsDone.Click += delegate { SetSettingsOpen(false); };
             pnlSettings.Controls.Add(btnSettingsDone);
+
+            // ---------- Progress report overlay ----------
+            pnlReport = new Panel();
+            pnlReport.BackColor = Bg;
+            pnlReport.Dock = DockStyle.Fill;
+            pnlReport.Visible = false;
+            pnlBody.Controls.Add(pnlReport);
+            pnlReport.BringToFront();
+
+            lblReportHeader = new Label();
+            lblReportHeader.AutoSize = false;
+            lblReportHeader.BackColor = Bg;
+            lblReportHeader.ForeColor = TextMain;
+            lblReportHeader.Font = fontReportTitle;
+            lblReportHeader.Location = new Point(Ui.S(12), Ui.S(4));
+            lblReportHeader.Size = new Size(Ui.S(160), Ui.S(26));
+            lblReportHeader.Text = "进展汇报";
+            lblReportHeader.TextAlign = ContentAlignment.MiddleLeft;
+            pnlReport.Controls.Add(lblReportHeader);
+
+            lblReportSub = new Label();
+            lblReportSub.AutoSize = false;
+            lblReportSub.BackColor = Bg;
+            lblReportSub.ForeColor = TextMuted;
+            lblReportSub.Font = fontSmall;
+            lblReportSub.Location = new Point(Ui.S(13), Ui.S(29));
+            lblReportSub.Size = new Size(Ui.S(164), Ui.S(18));
+            lblReportSub.Text = "运行状态与最近进展";
+            lblReportSub.TextAlign = ContentAlignment.MiddleLeft;
+            pnlReport.Controls.Add(lblReportSub);
+
+            btnReportRefresh = MakeButton("立即汇报", BgCard, AccentLight, Ui.S(100), Ui.S(28), false);
+            btnReportRefresh.AccessibleName = "立即生成一次进展汇报";
+            btnReportRefresh.Location = new Point(Ui.S(162), Ui.S(10));
+            btnReportRefresh.Size = new Size(Ui.S(100), Ui.S(28));
+            btnReportRefresh.Click += async delegate { await RefreshReportNow(); };
+            pnlReport.Controls.Add(btnReportRefresh);
+
+            btnReportClose = MakeButton("返回", BgCard, TextMain, Ui.S(54), Ui.S(28), false);
+            btnReportClose.AccessibleName = "关闭进展汇报";
+            btnReportClose.Location = new Point(Ui.S(270), Ui.S(10));
+            btnReportClose.Size = new Size(Ui.S(54), Ui.S(28));
+            btnReportClose.Click += delegate { SetReportOpen(false); };
+            pnlReport.Controls.Add(btnReportClose);
+
+            pnlReportSummary = new AkPanel();
+            pnlReportSummary.BackColor = BgCard;
+            pnlReportSummary.BorderColor = BorderColor;
+            pnlReportSummary.AccentColor = AccentLight;
+            pnlReportSummary.RailWidth = 2;
+            pnlReportSummary.CutBottomRight = 10;
+            pnlReportSummary.Location = new Point(Ui.S(12), Ui.S(52));
+            pnlReportSummary.Size = new Size(Ui.S(336), Ui.S(156));
+            pnlReport.Controls.Add(pnlReportSummary);
+
+            lblReportModel = new Label();
+            lblReportModel.AutoSize = false;
+            lblReportModel.AutoEllipsis = true;
+            lblReportModel.BackColor = BgCard;
+            lblReportModel.ForeColor = AccentLight;
+            lblReportModel.Font = fontReportSub;
+            lblReportModel.Location = new Point(Ui.S(14), Ui.S(9));
+            lblReportModel.Size = new Size(Ui.S(190), Ui.S(18));
+            lblReportModel.Text = "当前模型";
+            lblReportModel.TextAlign = ContentAlignment.MiddleLeft;
+            pnlReportSummary.Controls.Add(lblReportModel);
+
+            lblReportHealth = new Label();
+            lblReportHealth.AutoSize = false;
+            lblReportHealth.BackColor = BgCard;
+            lblReportHealth.ForeColor = Green;
+            lblReportHealth.Font = fontReportSub;
+            lblReportHealth.Location = new Point(Ui.S(196), Ui.S(9));
+            lblReportHealth.Size = new Size(Ui.S(126), Ui.S(18));
+            lblReportHealth.Text = "● 等待任务";
+            lblReportHealth.TextAlign = ContentAlignment.MiddleRight;
+            pnlReportSummary.Controls.Add(lblReportHealth);
+
+            lblReportTitle = new Label();
+            lblReportTitle.AutoSize = false;
+            lblReportTitle.AutoEllipsis = true;
+            lblReportTitle.BackColor = BgCard;
+            lblReportTitle.ForeColor = TextMain;
+            lblReportTitle.Font = Ui.Font("Microsoft YaHei UI", 9.8F, FontStyle.Bold);
+            lblReportTitle.Location = new Point(Ui.S(14), Ui.S(29));
+            lblReportTitle.Size = new Size(Ui.S(308), Ui.S(24));
+            lblReportTitle.Text = "暂无进展汇报";
+            lblReportTitle.TextAlign = ContentAlignment.MiddleLeft;
+            pnlReportSummary.Controls.Add(lblReportTitle);
+
+            lblReportDetail = new Label();
+            lblReportDetail.AutoSize = false;
+            lblReportDetail.AutoEllipsis = true;
+            lblReportDetail.BackColor = BgCard;
+            lblReportDetail.ForeColor = TextMain;
+            lblReportDetail.Font = fontSmall;
+            lblReportDetail.Location = new Point(Ui.S(14), Ui.S(55));
+            lblReportDetail.Size = new Size(Ui.S(308), Ui.S(42));
+            lblReportDetail.Text = string.Empty;
+            lblReportDetail.TextAlign = ContentAlignment.TopLeft;
+            pnlReportSummary.Controls.Add(lblReportDetail);
+
+            lblReportNote = new Label();
+            lblReportNote.AutoSize = false;
+            lblReportNote.AutoEllipsis = false;
+            lblReportNote.BackColor = BgCard;
+            lblReportNote.ForeColor = TextMuted;
+            lblReportNote.Font = fontSmall;
+            lblReportNote.Location = new Point(Ui.S(14), Ui.S(100));
+            lblReportNote.Size = new Size(Ui.S(308), Ui.S(46));
+            lblReportNote.Text = string.Empty;
+            lblReportNote.TextAlign = ContentAlignment.TopLeft;
+            pnlReportSummary.Controls.Add(lblReportNote);
+
+            reportTimeline = new ProgressReportTimeline(fontBold, fontSmall, fontSmall);
+            reportTimeline.Location = new Point(Ui.S(12), Ui.S(214));
+            reportTimeline.Size = new Size(Ui.S(336), Ui.S(200));
+            pnlReport.Controls.Add(reportTimeline);
         }
 
         private void HeaderPaint(object sender, PaintEventArgs e)
@@ -3453,25 +4004,25 @@ namespace DshFloatWidget
             Graphics g = e.Graphics;
             int w = pnlHeader.Width;
             int hh = pnlHeader.Height;
-            using (LinearGradientBrush lb = new LinearGradientBrush(new Rectangle(0, hh - 3, Math.Max(1, w), 3), DsHud.Chiral, Color.FromArgb(20, DsHud.Chiral), 0f))
+            using (LinearGradientBrush lb = new LinearGradientBrush(new Rectangle(0, hh - Ui.S(3), Math.Max(1, w), Ui.S(3)), DsHud.Chiral, Color.FromArgb(20, DsHud.Chiral), 0f))
             using (Pen hair = new Pen(lb, 1F)) g.DrawLine(hair, 0, hh - 1, w, hh - 1);
             float glintX = ((Environment.TickCount & int.MaxValue) % 3600) / 3600f * (w + 120) - 60;
             for (int i = 0; i < 6; i++)
                 using (SolidBrush glint = new SolidBrush(Color.FromArgb(230 - i * 38, 170, 225, 255)))
-                    g.FillRectangle(glint, glintX - i * 7, hh - 2, 7, 2);
+                    g.FillRectangle(glint, glintX - i * 7, hh - Ui.S(2), Ui.S(7), Ui.S(2));
             using (SolidBrush tag = new SolidBrush(DsHud.Cargo))
             {
-                g.FillRectangle(tag, 0, hh - 3, 28, 3);
-                g.FillRectangle(tag, 32, hh - 3, 6, 3);
+                g.FillRectangle(tag, 0, hh - Ui.S(3), Ui.S(28), Ui.S(3));
+                g.FillRectangle(tag, Ui.S(32), hh - Ui.S(3), Ui.S(6), Ui.S(3));
             }
             using (Pen tick = new Pen(Color.FromArgb(60, DsHud.Chiral), 1F))
             {
-                for (int x = 48; x < w; x += 8) g.DrawLine(tick, x, hh - (x % 40 == 8 ? 5 : 3), x, hh - 2);
+                for (int x = Ui.S(48); x < w; x += Ui.S(8)) g.DrawLine(tick, x, hh - (x % 40 == Ui.S(8) ? Ui.S(5) : Ui.S(3)), x, hh - Ui.S(2));
             }
             if (!expanded && progressVisible && w > 20)
             {
-                int barY = pnlHeader.Height - 6;
-                int barH = 3;
+                int barY = pnlHeader.Height - Ui.S(6);
+                int barH = Ui.S(3);
                 Color pc = progressDone ? AkTokens.Success : AkTokens.Info;
                 using (SolidBrush track = new SolidBrush(Color.FromArgb(22, 40, 62))) g.FillRectangle(track, 0, barY, w, barH);
                 int fw = (int)Math.Round(w * (Math.Max(0, Math.Min(100, progressValue)) / 100f));
@@ -3480,7 +4031,7 @@ namespace DshFloatWidget
                     using (SolidBrush fb = new SolidBrush(pc)) g.FillRectangle(fb, 0, barY, fw, barH);
                     if (!progressDone && fw > 16)
                     {
-                        int bandW = 46;
+                        int bandW = Ui.S(46);
                         int span = fw + bandW;
                         int px = (progressAnimPhase * 7) % Math.Max(1, span) - bandW;
                         int bx = Math.Max(0, px);
@@ -3504,11 +4055,11 @@ namespace DshFloatWidget
             using (SolidBrush b = new SolidBrush(back)) e.Graphics.FillRectangle(b, e.Bounds);
             if (selected)
             {
-                using (SolidBrush rail = new SolidBrush(AccentLight)) e.Graphics.FillRectangle(rail, e.Bounds.Left, e.Bounds.Top + 2, 3, e.Bounds.Height - 4);
+                using (SolidBrush rail = new SolidBrush(AccentLight)) e.Graphics.FillRectangle(rail, e.Bounds.Left, e.Bounds.Top + Ui.S(2), Ui.S(3), e.Bounds.Height - Ui.S(4));
             }
             string text = combo.GetItemText(combo.Items[e.Index]);
             Color fg = selected ? AkTokens.Text : (edit ? TextMain : Color.FromArgb(194, 212, 230));
-            Rectangle textRect = new Rectangle(e.Bounds.Left + (selected ? 9 : 8), e.Bounds.Top, e.Bounds.Width - 12, e.Bounds.Height);
+            Rectangle textRect = new Rectangle(e.Bounds.Left + (selected ? Ui.S(9) : Ui.S(8)), e.Bounds.Top, e.Bounds.Width - Ui.S(12), e.Bounds.Height);
             TextRenderer.DrawText(e.Graphics, text, combo.Font, textRect, fg, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
         }
 
@@ -3522,22 +4073,22 @@ namespace DshFloatWidget
             using (SolidBrush b = new SolidBrush(back)) e.Graphics.FillRectangle(b, e.Bounds);
             if (selected)
             {
-                using (SolidBrush rail = new SolidBrush(AccentLight)) e.Graphics.FillRectangle(rail, e.Bounds.Left, e.Bounds.Top + 2, 3, e.Bounds.Height - 4);
+                using (SolidBrush rail = new SolidBrush(AccentLight)) e.Graphics.FillRectangle(rail, e.Bounds.Left, e.Bounds.Top + Ui.S(2), Ui.S(3), e.Bounds.Height - Ui.S(4));
             }
             ModelChoice choice = combo.Items[e.Index] as ModelChoice;
             string label = choice != null ? choice.Label : combo.GetItemText(combo.Items[e.Index]);
             string meta = choice != null ? choice.Meta : string.Empty;
-            int left = e.Bounds.Left + (selected ? 9 : 8);
-            int right = e.Bounds.Right - 7;
+            int left = e.Bounds.Left + (selected ? Ui.S(9) : Ui.S(8));
+            int right = e.Bounds.Right - Ui.S(7);
             Color fg = selected ? AkTokens.Text : (edit ? TextMain : Color.FromArgb(194, 212, 230));
             if (!edit && meta.Length > 0)
             {
                 Size metaSize = TextRenderer.MeasureText(e.Graphics, meta, fontModelMeta, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
-                int metaWidth = Math.Min(metaSize.Width + 2, Math.Max(0, right - left - 48));
+                int metaWidth = Math.Min(metaSize.Width + Ui.S(2), Math.Max(0, right - left - Ui.S(48)));
                 Rectangle metaRect = new Rectangle(right - metaWidth, e.Bounds.Top, metaWidth, e.Bounds.Height);
                 TextRenderer.DrawText(e.Graphics, meta, fontModelMeta, metaRect, selected ? Color.FromArgb(176, 226, 240) : AccentLight,
                     TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
-                int nameWidth = Math.Max(0, metaRect.Left - 6 - left);
+                int nameWidth = Math.Max(0, metaRect.Left - Ui.S(6) - left);
                 if (nameWidth > 0)
                 {
                     Rectangle nameRect = new Rectangle(left, e.Bounds.Top, nameWidth, e.Bounds.Height);
@@ -3570,7 +4121,7 @@ namespace DshFloatWidget
                 if (!GetComboBoxInfo(cboModel.Handle, ref info) || info.hwndList == IntPtr.Zero) return;
                 NativeRect r;
                 if (!GetWindowRect(info.hwndList, out r)) return;
-                int width = Math.Max(cboModel.DropDownWidth, 420);
+                int width = Math.Max(cboModel.DropDownWidth, Ui.S(420));
                 Screen screen = Screen.FromControl(this);
                 int comboRight = cboModel.PointToScreen(new Point(cboModel.Width, 0)).X;
                 int x = comboRight - width;
@@ -3588,10 +4139,10 @@ namespace DshFloatWidget
             b.Cut = 3;
             b.Text = text;
             b.Width = width;
-            b.Height = 24;
+            b.Height = Ui.S(24);
             b.BackColor = HeaderBg;
             b.ForeColor = TextMuted;
-            b.Font = new Font("Microsoft YaHei UI", 7.8F, FontStyle.Bold);
+            b.Font = Ui.Font("Microsoft YaHei UI", 7.8F, FontStyle.Bold);
             b.Cursor = Cursors.Hand;
             b.TabStop = true;
             b.TabIndex = 10;
@@ -3611,7 +4162,7 @@ namespace DshFloatWidget
             b.Height = height;
             b.BackColor = Bg;
             b.Font = fontButton;
-            b.Margin = new Padding(3);
+            b.Margin = new Padding(Ui.S(3));
             return b;
         }
 
@@ -3619,17 +4170,18 @@ namespace DshFloatWidget
         {
             if (pnlHeader == null) return;
             int w = ClientSize.Width;
-            btnClose.Location = new Point(w - 30, 8);
-            btnMode.Location = new Point(w - 58, 8);
+            btnClose.Location = new Point(w - Ui.S(30), Ui.S(8));
+            btnMode.Location = new Point(w - Ui.S(58), Ui.S(8));
             if (expanded)
             {
                 btnSettings.Visible = true;
                 btnLock.Visible = true;
-                btnSettings.Location = new Point(w - 88, 8);
-                btnResident.Location = new Point(w - 132, 8);
-                btnLock.Location = new Point(w - 176, 8);
-                lblTitle.Location = new Point(32, 9);
-                lblTitle.Size = new Size(Math.Max(40, w - 212), 24);
+                btnSettings.Location = new Point(w - Ui.S(88), Ui.S(8));
+                btnResident.Location = new Point(w - Ui.S(132), Ui.S(8));
+                btnLock.Location = new Point(w - Ui.S(176), Ui.S(8));
+                lblTitle.Location = new Point(Ui.S(32), Ui.S(9));
+                lblTitle.Size = new Size(Math.Max(Ui.S(40), w - Ui.S(212)), Ui.S(24));
+                lblTitle.Font = fontTitle;
             }
             else
             {
@@ -3637,9 +4189,10 @@ namespace DshFloatWidget
                 // 锁定与毛玻璃设置在点开悬浮窗后即可操作。
                 btnLock.Visible = false;
                 btnSettings.Visible = false;
-                btnResident.Location = new Point(w - 106, 8);
-                lblTitle.Location = new Point(32, 9);
-                lblTitle.Size = new Size(Math.Max(60, w - 142), 24);
+                btnResident.Location = new Point(w - Ui.S(106), Ui.S(8));
+                lblTitle.Location = new Point(Ui.S(28), Ui.S(9));
+                lblTitle.Size = new Size(Math.Max(Ui.S(60), w - Ui.S(136)), Ui.S(24));
+                lblTitle.Font = fontBold;
             }
         }
 
@@ -3648,21 +4201,21 @@ namespace DshFloatWidget
             LayoutHeader();
             int w = ClientSize.Width;
             int h = ClientSize.Height;
-            pnlBody.Location = new Point(0, 40);
-            pnlBody.Size = new Size(w, Math.Max(0, h - 40));
-            cboSession.Location = new Point(13, 8);
-            cboSession.Size = new Size(Math.Max(120, w - 13 - 13), 26);
+            pnlBody.Location = new Point(0, Ui.S(40));
+            pnlBody.Size = new Size(w, Math.Max(0, h - Ui.S(40)));
+            cboSession.Location = new Point(Ui.S(12), Ui.S(8));
+            cboSession.Size = new Size(Math.Max(Ui.S(120), w - Ui.S(24)), Ui.S(26));
             cboSession.DropDownWidth = cboSession.Width;
-            lblModel.Location = new Point(13, 43);
-            lblModel.Size = new Size(46, 20);
-            cboModel.Location = new Point(60, 39);
-            cboModel.Size = new Size(Math.Max(120, w - 60 - 13), 26);
+            lblModel.Location = new Point(Ui.S(12), Ui.S(43));
+            lblModel.Size = new Size(Ui.S(46), Ui.S(20));
+            cboModel.Location = new Point(Ui.S(60), Ui.S(39));
+            cboModel.Size = new Size(Math.Max(Ui.S(120), w - Ui.S(60) - Ui.S(12)), Ui.S(26));
             // Wider popup keeps full model names readable alongside the rating/price column.
-            cboModel.DropDownWidth = Math.Max(cboModel.Width, 420);
-            lblModelMeta.Location = new Point(13, cboModel.Bottom + 5);
-            lblModelMeta.Size = new Size(Math.Max(120, w - 26), 18);
-            int inputWidth = Math.Max(120, w - 24);
-            int textWidth = Math.Max(40, inputWidth - 96);
+            cboModel.DropDownWidth = Math.Max(cboModel.Width, Ui.S(420));
+            lblModelMeta.Location = new Point(Ui.S(12), cboModel.Bottom + Ui.S(5));
+            lblModelMeta.Size = new Size(Math.Max(Ui.S(120), w - Ui.S(24)), Ui.S(18));
+            int inputWidth = Math.Max(Ui.S(120), w - Ui.S(24));
+            int textWidth = Math.Max(Ui.S(40), inputWidth - Ui.S(96));
             if (tbInput.Width != textWidth) tbInput.Width = textWidth;
             int textLines = 1;
             if (tbInput.IsHandleCreated)
@@ -3671,97 +4224,123 @@ namespace DshFloatWidget
                 if (nativeLines > 0) textLines = nativeLines;
             }
             textLines = Math.Max(1, Math.Min(4, textLines));
-            int lineHeight = Math.Max(20, fontInput.Height + 4);
-            int textHeight = textLines == 1 ? 24 : 24 + (textLines - 1) * lineHeight;
-            int inputHeight = textHeight + 18;
-            int footY = Math.Max(40, pnlBody.Height - 20);
-            int inputTop = footY - 6 - inputHeight;
-            int frameTop = lblModelMeta.Bottom + 5;
-            int frameHeight = Math.Max(50, inputTop - 6 - frameTop);
-            chatFrame.Location = new Point(12, frameTop);
-            chatFrame.Size = new Size(Math.Max(120, w - 24), frameHeight);
+            int lineHeight = Math.Max(Ui.S(20), fontInput.Height + Ui.S(4));
+            int textHeight = textLines == 1 ? Ui.S(24) : Ui.S(24) + (textLines - 1) * lineHeight;
+            int inputHeight = textHeight + Ui.S(18);
+            int footY = Math.Max(Ui.S(40), pnlBody.Height - Ui.S(20));
+            int inputTop = footY - Ui.S(6) - inputHeight;
+            int frameTop = lblModelMeta.Bottom + Ui.S(5);
+            int frameHeight = Math.Max(Ui.S(50), inputTop - Ui.S(6) - frameTop);
+            chatFrame.Location = new Point(Ui.S(12), frameTop);
+            chatFrame.Size = new Size(Math.Max(Ui.S(120), w - Ui.S(24)), frameHeight);
             if (progressPanel != null)
             {
-                progressPanel.Location = new Point(12, 9);
-                progressPanel.Size = new Size(Math.Max(100, chatFrame.Width - 28), 28);
+                progressPanel.Location = new Point(Ui.S(12), Ui.S(9));
+                progressPanel.Size = new Size(Math.Max(Ui.S(100), chatFrame.Width - Ui.S(28)), Ui.S(28));
                 progressPanel.Visible = progressVisible;
             }
             if (progressVisible)
             {
-                chatView.Location = new Point(13, 41);
-                chatView.Size = new Size(Math.Max(100, chatFrame.Width - 28), Math.Max(36, chatFrame.Height - 50));
+                chatView.Location = new Point(Ui.S(13), Ui.S(41));
+                chatView.Size = new Size(Math.Max(Ui.S(100), chatFrame.Width - Ui.S(28)), Math.Max(Ui.S(36), chatFrame.Height - Ui.S(50)));
             }
             else
             {
-                chatView.Location = new Point(13, 9);
-                chatView.Size = new Size(Math.Max(100, chatFrame.Width - 28), Math.Max(36, chatFrame.Height - 18));
+                chatView.Location = new Point(Ui.S(13), Ui.S(9));
+                chatView.Size = new Size(Math.Max(Ui.S(100), chatFrame.Width - Ui.S(28)), Math.Max(Ui.S(36), chatFrame.Height - Ui.S(18)));
             }
-            pnlInput.Location = new Point(12, inputTop);
+            pnlInput.Location = new Point(Ui.S(12), inputTop);
             pnlInput.Size = new Size(inputWidth, inputHeight);
-            tbInput.Location = new Point(12, 9);
+            tbInput.Location = new Point(Ui.S(12), Ui.S(9));
             tbInput.Size = new Size(textWidth, textHeight);
-            btnSend.Location = new Point(pnlInput.Width - 74, 6);
-            lblFoot.Location = new Point(14, footY);
-            lblFoot.Size = new Size(Math.Max(100, w - 28), 18);
+            btnSend.Location = new Point(pnlInput.Width - Ui.S(74), Ui.S(6));
+            lblFoot.Location = new Point(Ui.S(14), footY);
+            lblFoot.Size = new Size(Math.Max(Ui.S(100), w - Ui.S(28)), Ui.S(18));
             pnlPending.Size = new Size(w, pnlBody.Height);
-            int cw = Math.Max(160, w - 28);
-            lblPendingTitle.Size = new Size(cw, 42);
-            lblPendingDetail.Size = new Size(cw, 52);
-            flowOptions.Location = new Point(9, 130);
-            flowOptions.Size = new Size(Math.Max(120, w - 18), Math.Max(60, pnlBody.Height - 130 - 86));
-            pnlCustom.Location = new Point(12, Math.Max(140, pnlBody.Height - 158));
-            pnlCustom.Size = new Size(Math.Max(140, w - 24), 50);
-            btnDelegate.Location = new Point(12, Math.Max(170, pnlBody.Height - 32));
-            btnDelegate.Size = new Size(Math.Max(140, w - 24), 24);
+            LayoutPending();
             if (pnlSettings != null)
             {
                 pnlSettings.Location = new Point(0, 0);
                 pnlSettings.Size = new Size(w, Math.Max(0, pnlBody.Height));
-                lblSettingsTitle.Location = new Point(14, 2);
-                lblSettingsSub.Location = new Point(15, 33);
-                int sw = Math.Max(180, w - 24);
-                btnTabFloat.Location = new Point(w - 12 - 188, 10);
-                btnTabShot.Location = new Point(w - 12 - 92, 10);
-                pnlSnapCard.Location = new Point(12, 50);
-                pnlSnapCard.Size = new Size(sw, 94);
-                swSnap.Location = new Point(sw - 12 - 66, 8);
-                lblSnapTitle.Location = new Point(14, 8);
-                lblSnapTitle.Size = new Size(Math.Max(80, sw - 14 - 78), 24);
-                lblSnapDesc.Location = new Point(14, 34);
-                lblSnapDesc.Size = new Size(Math.Max(120, sw - 28), 54);
-                pnlOpacityCard.Location = new Point(12, 148);
-                pnlOpacityCard.Size = new Size(sw, 112);
-                lblOpacityTitle.Location = new Point(14, 5);
-                lblOpacityTitle.Size = new Size(Math.Max(80, sw - 14 - 110), 22);
-                lblOpacityValue.Location = new Point(Math.Max(100, sw - 14 - 92), 5);
-                lblOpacityValue.Size = new Size(92, 22);
-                sliderOpacity.Location = new Point(12, 25);
-                sliderOpacity.Size = new Size(Math.Max(120, sw - 24), 24);
-                lblOpacityDesc.Location = new Point(14, 90);
-                lblOpacityDesc.Size = new Size(Math.Max(120, sw - 28), 18);
-                lblGlassLabel.Location = new Point(14, 48);
-                lblGlassLabel.Size = new Size(Math.Max(80, sw - 14 - 110), 18);
-                lblGlassValue.Location = new Point(Math.Max(100, sw - 14 - 92), 48);
-                lblGlassValue.Size = new Size(92, 18);
-                sliderGlass.Location = new Point(12, 65);
-                sliderGlass.Size = new Size(Math.Max(120, sw - 24), 24);
-                pnlBgCard.Location = new Point(12, 264);
-                pnlBgCard.Size = new Size(sw, 116);
-                lblBgTitle.Location = new Point(14, 6);
-                lblBgTitle.Size = new Size(Math.Max(80, sw - 28), 24);
-                lblBgStatus.Location = new Point(102, 30);
-                lblBgStatus.Size = new Size(Math.Max(80, sw - 102 - 14), 20);
-                lblBgDesc.Location = new Point(102, 52);
-                lblBgDesc.Size = new Size(Math.Max(80, sw - 102 - 14), 18);
-                int half = Math.Max(70, (sw - 28 - 8) / 2);
-                btnBgUpload.Location = new Point(14, 84);
-                btnBgUpload.Size = new Size(half, 28);
-                btnBgReset.Location = new Point(14 + half + 8, 84);
-                btnBgReset.Size = new Size(Math.Max(70, sw - 14 - (14 + half + 8)), 28);
-                lblSettingsHint.Location = new Point(14, 270);
-                lblSettingsHint.Size = new Size(Math.Max(120, w - 28), 84);
-                btnSettingsDone.Location = new Point(12, Math.Max(384, pnlBody.Height - 46));
-                btnSettingsDone.Size = new Size(Math.Max(120, w - 24), 34);
+                lblSettingsTitle.Location = new Point(Ui.S(12), Ui.S(2));
+                lblSettingsSub.Location = new Point(Ui.S(13), Ui.S(33));
+                int sw = Math.Max(Ui.S(180), w - Ui.S(24));
+                btnTabFloat.Location = new Point(w - Ui.S(12) - Ui.S(188), Ui.S(10));
+                btnTabShot.Location = new Point(w - Ui.S(12) - Ui.S(92), Ui.S(10));
+                pnlSnapCard.Location = new Point(Ui.S(12), Ui.S(50));
+                pnlSnapCard.Size = new Size(sw, Ui.S(94));
+                swSnap.Location = new Point(sw - Ui.S(12) - Ui.S(66), Ui.S(8));
+                lblSnapTitle.Location = new Point(Ui.S(14), Ui.S(8));
+                lblSnapTitle.Size = new Size(Math.Max(Ui.S(80), sw - Ui.S(14) - Ui.S(78)), Ui.S(24));
+                lblSnapDesc.Location = new Point(Ui.S(14), Ui.S(34));
+                lblSnapDesc.Size = new Size(Math.Max(Ui.S(120), sw - Ui.S(28)), Ui.S(54));
+                pnlOpacityCard.Location = new Point(Ui.S(12), Ui.S(148));
+                pnlOpacityCard.Size = new Size(sw, Ui.S(112));
+                lblOpacityTitle.Location = new Point(Ui.S(14), Ui.S(5));
+                lblOpacityTitle.Size = new Size(Math.Max(Ui.S(80), sw - Ui.S(14) - Ui.S(110)), Ui.S(22));
+                lblOpacityValue.Location = new Point(Math.Max(Ui.S(100), sw - Ui.S(14) - Ui.S(92)), Ui.S(5));
+                lblOpacityValue.Size = new Size(Ui.S(92), Ui.S(22));
+                sliderOpacity.Location = new Point(Ui.S(12), Ui.S(25));
+                sliderOpacity.Size = new Size(Math.Max(Ui.S(120), sw - Ui.S(24)), Ui.S(24));
+                lblOpacityDesc.Location = new Point(Ui.S(14), Ui.S(90));
+                lblOpacityDesc.Size = new Size(Math.Max(Ui.S(120), sw - Ui.S(28)), Ui.S(18));
+                lblGlassLabel.Location = new Point(Ui.S(14), Ui.S(48));
+                lblGlassLabel.Size = new Size(Math.Max(Ui.S(80), sw - Ui.S(14) - Ui.S(110)), Ui.S(18));
+                lblGlassValue.Location = new Point(Math.Max(Ui.S(100), sw - Ui.S(14) - Ui.S(92)), Ui.S(48));
+                lblGlassValue.Size = new Size(Ui.S(92), Ui.S(18));
+                sliderGlass.Location = new Point(Ui.S(12), Ui.S(65));
+                sliderGlass.Size = new Size(Math.Max(Ui.S(120), sw - Ui.S(24)), Ui.S(24));
+                pnlReportIntervalCard.Location = new Point(Ui.S(12), Ui.S(264));
+                pnlReportIntervalCard.Size = new Size(sw, Ui.S(84));
+                lblReportIntervalTitle.Location = new Point(Ui.S(14), Ui.S(6));
+                lblReportIntervalTitle.Size = new Size(Math.Max(Ui.S(80), sw - Ui.S(14) - Ui.S(110)), Ui.S(22));
+                lblReportIntervalValue.Location = new Point(Math.Max(Ui.S(100), sw - Ui.S(14) - Ui.S(92)), Ui.S(6));
+                lblReportIntervalValue.Size = new Size(Ui.S(92), Ui.S(22));
+                sliderReportInterval.Location = new Point(Ui.S(12), Ui.S(27));
+                sliderReportInterval.Size = new Size(Math.Max(Ui.S(120), sw - Ui.S(24)), Ui.S(24));
+                lblReportIntervalDesc.Location = new Point(Ui.S(14), Ui.S(54));
+                lblReportIntervalDesc.Size = new Size(Math.Max(Ui.S(120), sw - Ui.S(28)), Ui.S(22));
+                pnlBgCard.Location = new Point(Ui.S(12), Ui.S(352));
+                pnlBgCard.Size = new Size(sw, Ui.S(116));
+                lblBgTitle.Location = new Point(Ui.S(14), Ui.S(6));
+                lblBgTitle.Size = new Size(Math.Max(Ui.S(80), sw - Ui.S(28)), Ui.S(24));
+                lblBgStatus.Location = new Point(Ui.S(102), Ui.S(30));
+                lblBgStatus.Size = new Size(Math.Max(Ui.S(80), sw - Ui.S(102) - Ui.S(14)), Ui.S(20));
+                lblBgDesc.Location = new Point(Ui.S(102), Ui.S(52));
+                lblBgDesc.Size = new Size(Math.Max(Ui.S(80), sw - Ui.S(102) - Ui.S(14)), Ui.S(18));
+                int half = Math.Max(Ui.S(70), (sw - Ui.S(28) - Ui.S(8)) / 2);
+                btnBgUpload.Location = new Point(Ui.S(14), Ui.S(80));
+                btnBgUpload.Size = new Size(half, Ui.S(28));
+                btnBgReset.Location = new Point(Ui.S(14) + half + Ui.S(8), Ui.S(80));
+                btnBgReset.Size = new Size(Math.Max(Ui.S(70), sw - Ui.S(14) - (Ui.S(14) + half + Ui.S(8))), Ui.S(28));
+                lblSettingsHint.Location = new Point(Ui.S(14), Ui.S(270));
+                lblSettingsHint.Size = new Size(Math.Max(Ui.S(120), w - Ui.S(28)), Ui.S(84));
+                btnSettingsDone.Location = new Point(Ui.S(12), Math.Max(Ui.S(384), pnlBody.Height - Ui.S(46)));
+                btnSettingsDone.Size = new Size(Math.Max(Ui.S(120), w - Ui.S(24)), Ui.S(34));
+            }
+            if (pnlReport != null)
+            {
+                pnlReport.Location = new Point(0, 0);
+                pnlReport.Size = new Size(w, Math.Max(0, pnlBody.Height));
+                int rw = Math.Max(Ui.S(180), w - Ui.S(24));
+                btnReportRefresh.Location = new Point(w - Ui.S(12) - Ui.S(54) - Ui.S(8) - Ui.S(100), Ui.S(10));
+                btnReportRefresh.Size = new Size(Ui.S(100), Ui.S(28));
+                btnReportClose.Location = new Point(w - Ui.S(12) - Ui.S(54), Ui.S(10));
+                btnReportClose.Size = new Size(Ui.S(54), Ui.S(28));
+                pnlReportSummary.Location = new Point(Ui.S(12), Ui.S(52));
+                pnlReportSummary.Size = new Size(rw, Ui.S(156));
+                lblReportModel.Location = new Point(Ui.S(14), Ui.S(9));
+                lblReportModel.Size = new Size(Math.Max(Ui.S(80), rw - Ui.S(14) - Ui.S(14) - Ui.S(102)), Ui.S(18));
+                lblReportHealth.Location = new Point(Math.Max(Ui.S(110), rw - Ui.S(14) - Ui.S(102)), Ui.S(9));
+                lblReportHealth.Size = new Size(Ui.S(102), Ui.S(18));
+                lblReportTitle.Location = new Point(Ui.S(14), Ui.S(29));
+                lblReportTitle.Size = new Size(Math.Max(Ui.S(120), rw - Ui.S(28)), Ui.S(24));
+                lblReportDetail.Location = new Point(Ui.S(14), Ui.S(56));
+                lblReportDetail.Size = new Size(Math.Max(Ui.S(120), rw - Ui.S(28)), Ui.S(42));
+                lblReportNote.Location = new Point(Ui.S(14), Ui.S(100));
+                lblReportNote.Size = new Size(Math.Max(Ui.S(120), rw - Ui.S(28)), Ui.S(46));
+                reportTimeline.Location = new Point(Ui.S(12), Ui.S(214));
+                reportTimeline.Size = new Size(rw, Math.Max(Ui.S(80), pnlBody.Height - Ui.S(214) - Ui.S(10)));
             }
         }
 
@@ -3786,6 +4365,7 @@ namespace DshFloatWidget
                 btnTabFloat.Active = !settingsForShot;
                 btnTabShot.Active = settingsForShot;
                 pnlBgCard.Visible = !settingsForShot;
+                pnlReportIntervalCard.Visible = !settingsForShot;
                 lblSettingsHint.Visible = settingsForShot;
                 lblSettingsHint.Text = settingsForShot ? "截图页背景跟随悬浮窗的背景图；未设置背景图时，毛玻璃磨砂的是卡片身后的屏幕画面。" : string.Empty;
                 lblSettingsSub.Text = settingsForShot ? "截图页偏好" : "悬浮窗偏好";
@@ -3793,6 +4373,7 @@ namespace DshFloatWidget
                 lblOpacityTitle.Text = settingsForShot ? "截图页透明度" : "窗口透明度";
             }
             UpdateOpacityUi();
+            UpdateReportIntervalUi();
             if (btnSettings != null)
             {
                 bool open = pnlSettings != null && pnlSettings.Visible;
@@ -3809,6 +4390,34 @@ namespace DshFloatWidget
         private static int ClampGlassStrength(int value)
         {
             return Math.Max(0, Math.Min(100, value));
+        }
+
+        private static int ClampReportInterval(int value)
+        {
+            int minutes = (int)Math.Floor(value / 60.0 + 0.5);
+            minutes = Math.Max(MinReportIntervalMinutes, Math.Min(MaxReportIntervalMinutes, minutes));
+            return minutes * 60;
+        }
+
+        private static string FormatReportInterval(int seconds)
+        {
+            return ClampReportInterval(seconds) / 60 + " 分钟";
+        }
+
+        private void UpdateReportIntervalUi()
+        {
+            reportIntervalSeconds = ClampReportInterval(reportIntervalSeconds);
+            if (sliderReportInterval != null)
+            {
+                syncingReportInterval = true;
+                try
+                {
+                    sliderReportInterval.Value = reportIntervalSeconds / 60;
+                    sliderReportInterval.AccessibleDescription = "当前每 " + FormatReportInterval(reportIntervalSeconds) + "自动汇报一次，范围 " + MinReportIntervalMinutes + " 到 " + MaxReportIntervalMinutes + " 分钟";
+                }
+                finally { syncingReportInterval = false; }
+            }
+            if (lblReportIntervalValue != null) lblReportIntervalValue.Text = FormatReportInterval(reportIntervalSeconds);
         }
 
         private void ApplyOpacity()
@@ -3871,6 +4480,11 @@ namespace DshFloatWidget
         {
             if (pnlSettings == null) return;
             if (open && ((!expanded) || currentPendingId != null || !pnlChat.Visible)) open = false;
+            if (open && reportOpen)
+            {
+                reportOpen = false;
+                if (pnlReport != null) pnlReport.Visible = false;
+            }
             bool changed = pnlSettings.Visible != open;
             pnlSettings.Visible = open;
             if (open)
@@ -3897,6 +4511,144 @@ namespace DshFloatWidget
             }
         }
 
+        private void SetReportOpen(bool open)
+        {
+            if (pnlReport == null) return;
+            if (open && ((!expanded) || currentPendingId != null || !pnlChat.Visible)) open = false;
+            if (open && pnlSettings != null && pnlSettings.Visible) SetSettingsOpen(false);
+            bool changed = reportOpen != open;
+            reportOpen = open;
+            pnlReport.Visible = open;
+            if (open)
+            {
+                pnlReport.BringToFront();
+                reportTimeline.ResetScroll();
+                if (lastProgressReport != null) ApplyProgressReport(lastProgressReport);
+                else ResetProgressReportUi();
+                pnlReport.Invalidate(true);
+            }
+            else if (changed && expanded && Visible && pnlChat.Visible)
+            {
+                try
+                {
+                    BeginInvoke(new MethodInvoker(delegate
+                    {
+                        if (Visible && expanded && pnlChat.Visible && (pnlReport == null || !pnlReport.Visible) && tbInput.CanFocus) tbInput.Focus();
+                    }));
+                }
+                catch (ObjectDisposedException) { }
+                catch (InvalidOperationException) { }
+            }
+        }
+
+        private static Color ReportHealthColor(string health)
+        {
+            switch (health)
+            {
+                case "ok": return Color.FromArgb(70, 196, 124);
+                case "slow": return Color.FromArgb(238, 162, 46);
+                case "stalled":
+                case "ended": return Color.FromArgb(232, 86, 76);
+                case "done": return Color.FromArgb(46, 160, 255);
+                case "active": return Color.FromArgb(70, 196, 124);
+                default: return TextMuted;
+            }
+        }
+
+        private void ResetProgressReportUi()
+        {
+            if (lblReportModel == null) return;
+            lblReportModel.Text = "当前模型 · 未选择";
+            lblReportHealth.Text = "● 等待任务";
+            lblReportHealth.ForeColor = TextMuted;
+            lblReportTitle.Text = "暂无进展汇报";
+            lblReportDetail.Text = "任务开始后，这里会显示当前模型的运行阶段与最近一次进展。";
+            lblReportNote.Text = "点进度条可随时打开本页；汇报会自动记录。";
+            lblReportNote.ForeColor = TextMuted;
+            if (reportTimeline != null) reportTimeline.SetReport(null);
+        }
+
+        private void ApplyProgressReport(Dictionary<string, object> report)
+        {
+            lastProgressReport = report;
+            if (lblReportModel == null) return;
+            if (report == null) { ResetProgressReportUi(); return; }
+            bool active = JsonHelp.Bool(report, "active", false);
+            string health = JsonHelp.Str(report, "health", "idle");
+            string healthText = JsonHelp.Str(report, "healthText", "等待任务");
+            string model = JsonHelp.Str(report, "modelLabel", string.Empty);
+            string title = JsonHelp.Str(report, "title", "暂无进展汇报");
+            string detail = JsonHelp.Str(report, "detail", string.Empty);
+            string note = JsonHelp.Str(report, "note", string.Empty);
+            int interval = ClampReportInterval(JsonHelp.Int(report, "intervalSeconds", reportIntervalSeconds));
+
+            lblReportModel.Text = model.Length > 0 ? model : "当前模型 · 未选择";
+            lblReportHealth.Text = "● " + (healthText.Length > 0 ? healthText : "等待任务");
+            lblReportHealth.ForeColor = ReportHealthColor(health);
+            lblReportTitle.Text = title.Length > 0 ? title : "暂无进展汇报";
+            if (detail.Length == 0)
+            {
+                detail = active ? "任务运行中，正在等待模型输出。" : "暂无进行中的任务。任务开始后会自动记录汇报。";
+            }
+            lblReportDetail.Text = detail;
+
+            if (DateTime.UtcNow < reportNoticeUntil && reportNotice.Length > 0)
+            {
+                lblReportNote.Text = reportNotice;
+                lblReportNote.ForeColor = Amber;
+            }
+            else if (note.Length > 0)
+            {
+                bool hasIntervalText = note.Contains("自动汇报") || note.Contains("汇报间隔");
+                lblReportNote.Text = note + (hasIntervalText ? string.Empty : " · 每 " + FormatReportInterval(interval) + "自动汇报");
+                lblReportNote.ForeColor = active ? TextMuted : Color.FromArgb(232, 86, 76);
+            }
+            else if (!active)
+            {
+                lblReportNote.Text = "本轮已结束 · 点“立即汇报”可重新生成当前快照";
+                lblReportNote.ForeColor = TextMuted;
+            }
+            else
+            {
+                lblReportNote.Text = "每 " + FormatReportInterval(interval) + "自动汇报一次";
+                lblReportNote.ForeColor = TextMuted;
+            }
+            reportTimeline.SetReport(JsonHelp.List(report, "items"));
+            pnlReportSummary.Invalidate(true);
+        }
+
+        private async Task RefreshReportNow()
+        {
+            if (bridge == null || btnReportRefresh == null || !btnReportRefresh.Enabled) return;
+            btnReportRefresh.Enabled = false;
+            try
+            {
+                Dictionary<string, object> res = await bridge.PostJsonAsync("/progress-report", new Dictionary<string, object>());
+                if (res == null || !res.ContainsKey("ok") || !Convert.ToBoolean(res["ok"]))
+                {
+                    reportNotice = "立即汇报失败：宿主没有返回记录";
+                    reportNoticeUntil = DateTime.UtcNow.AddSeconds(4);
+                }
+                else
+                {
+                    reportNotice = "已生成一次手动汇报";
+                    reportNoticeUntil = DateTime.UtcNow.AddSeconds(4);
+                    SetFootOverride("已生成一次手动进展汇报", false, 2.0);
+                }
+            }
+            catch (Exception ex)
+            {
+                reportNotice = "立即汇报失败：" + ex.Message;
+                reportNoticeUntil = DateTime.UtcNow.AddSeconds(4);
+                SetFootOverride("立即汇报失败", true, 3.0);
+            }
+            finally
+            {
+                btnReportRefresh.Enabled = true;
+                if (reportOpen && lastProgressReport != null) ApplyProgressReport(lastProgressReport);
+            }
+        }
+
         private Icon LoadSettings()
         {
             Icon icon = MakeAppIcon();
@@ -3920,6 +4672,10 @@ namespace DshFloatWidget
                             glassStrength = JsonHelp.Bool(data, "glass", true) ? DefaultGlassStrength : 0;
                         }
                         ReadShotSettings(data);
+                        int savedInterval = data.ContainsKey("reportInterval")
+                            ? JsonHelp.Int(data, "reportInterval", DefaultReportIntervalSeconds)
+                            : JsonHelp.Int(data, "reportIntervalSeconds", DefaultReportIntervalSeconds);
+                        reportIntervalSeconds = ClampReportInterval(savedInterval);
                         backgroundImagePath = JsonHelp.Str(data, "backgroundImage", string.Empty);
                         savedX = JsonHelp.Int(data, "x", -1);
                         savedY = JsonHelp.Int(data, "y", -1);
@@ -4109,6 +4865,7 @@ namespace DshFloatWidget
             data["shotOpacity"] = shotOpacity;
             data["shotGlass"] = shotGlass;
             data["shotSnap"] = shotSnap;
+            data["reportInterval"] = reportIntervalSeconds;
             data["backgroundImage"] = backgroundImagePath;
             try
             {
@@ -4138,7 +4895,7 @@ namespace DshFloatWidget
                         using (GraphicsPath path = AkGeometry.Notch(new Rectangle(1, 1, 30, 30), 0, 0, 8))
                         using (SolidBrush brush = new SolidBrush(Color.FromArgb(8, 13, 21))) g.FillPath(brush, path);
                         using (SolidBrush strip = new SolidBrush(Orange)) g.FillRectangle(strip, 1, 1, 4, 27);
-                        using (Font font = new Font("Consolas", 17F, FontStyle.Bold))
+                        using (Font font = new Font("Consolas", 22F, FontStyle.Bold, GraphicsUnit.Pixel))
                         using (SolidBrush yellow = new SolidBrush(Accent))
                         {
                             StringFormat sf = new StringFormat();
@@ -4160,6 +4917,10 @@ namespace DshFloatWidget
             tray.Text = AppTitle;
             tray.Visible = true;
             ContextMenuStrip menu = new ContextMenuStrip();
+            menu.Renderer = new ToolStripProfessionalRenderer(new AkMenuColors());
+            menu.ShowImageMargin = false;
+            menu.BackColor = AkTokens.Raised;
+            menu.ForeColor = AkTokens.Text;
             menu.Items.Add("打开悬浮窗", null, delegate { ShowFromTray(true); });
             menu.Items.Add("收起为细条", null, delegate { ShowFromTray(false); SetExpanded(false); });
             menu.Items.Add(new ToolStripSeparator());
@@ -4200,7 +4961,7 @@ namespace DshFloatWidget
         private bool IsPositionVisible(int x, int y)
         {
             if (x == -1 && y == -1) return false;
-            Rectangle test = new Rectangle(x, y, 120, 40);
+            Rectangle test = new Rectangle(x, y, Ui.S(120), Ui.S(40));
             foreach (Screen screen in Screen.AllScreens)
             {
                 if (screen.WorkingArea.IntersectsWith(test)) return true;
@@ -4225,9 +4986,9 @@ namespace DshFloatWidget
         private void PositionDefault(bool expandedMode)
         {
             Rectangle wa = Screen.PrimaryScreen.WorkingArea;
-            int w = expandedMode ? 360 : 300;
-            int h = expandedMode ? 470 : 52;
-            Location = new Point(wa.Right - w - 24, wa.Bottom - h - 24);
+            int w = expandedMode ? Ui.S(360) : Ui.S(300);
+            int h = expandedMode ? Ui.S(562) : Ui.S(52);
+            Location = new Point(wa.Right - w - Ui.S(24), wa.Bottom - h - Ui.S(24));
         }
 
         private void ClampToScreen()
@@ -4238,10 +4999,10 @@ namespace DshFloatWidget
             int x = Location.X;
             int y = Location.Y;
             // 已贴边的窗口在展开/收起时保持齐边，其余情况仍保留 8px 安全边距。
-            if (x + Width > wa.Right - 8) x = Math.Abs((x + Width) - wa.Right) <= 1 ? wa.Right - Width : wa.Right - Width - 8;
-            if (y + Height > wa.Bottom - 8) y = Math.Abs((y + Height) - wa.Bottom) <= 1 ? wa.Bottom - Height : wa.Bottom - Height - 8;
-            if (x < wa.Left + 8) x = Math.Abs(x - wa.Left) <= 1 ? wa.Left : wa.Left + 8;
-            if (y < wa.Top + 8) y = Math.Abs(y - wa.Top) <= 1 ? wa.Top : wa.Top + 8;
+            if (x + Width > wa.Right - Ui.S(8)) x = Math.Abs((x + Width) - wa.Right) <= 1 ? wa.Right - Width : wa.Right - Width - Ui.S(8);
+            if (y + Height > wa.Bottom - Ui.S(8)) y = Math.Abs((y + Height) - wa.Bottom) <= 1 ? wa.Bottom - Height : wa.Bottom - Height - Ui.S(8);
+            if (x < wa.Left + Ui.S(8)) x = Math.Abs(x - wa.Left) <= 1 ? wa.Left : wa.Left + Ui.S(8);
+            if (y < wa.Top + Ui.S(8)) y = Math.Abs(y - wa.Top) <= 1 ? wa.Top : wa.Top + Ui.S(8);
             if (x != Location.X || y != Location.Y)
             {
                 bool old = loadingPosition;
@@ -4540,7 +5301,12 @@ namespace DshFloatWidget
         {
             if (dragging) EndDrag();
             if (!value && pnlSettings != null && pnlSettings.Visible) SetSettingsOpen(false);
-            if (expanded == value && Visible && (value == false || Height > 60)) return;
+            if (!value && reportOpen)
+            {
+                reportOpen = false;
+                if (pnlReport != null) pnlReport.Visible = false;
+            }
+            if (expanded == value && Visible && (value == false || Height > Ui.S(60))) return;
             expanded = value;
             Rectangle current = new Rectangle(Left, Top, Width, Height);
             Rectangle reference = toggleAnchorValid ? toggleAnchor : current;
@@ -4580,8 +5346,8 @@ namespace DshFloatWidget
             bool snapLeft, bool snapRight, bool snapTop, bool snapBottom,
             bool toExpanded, bool locked, int lockedX, int lockedY)
         {
-            int newWidth = toExpanded ? 360 : 300;
-            int newHeight = toExpanded ? 470 : 52;
+            int newWidth = toExpanded ? Ui.S(360) : Ui.S(300);
+            int newHeight = toExpanded ? Ui.S(562) : Ui.S(52);
             if (locked)
             {
                 // 锁定后固定左上角锚点：放大/缩小都回到锁定时记录的位置（若放大超出屏幕，再由 ClampToScreen 临时贴边）。
@@ -4609,7 +5375,7 @@ namespace DshFloatWidget
 
         private void UpdateRegionAndBorder()
         {
-            int cut = expanded ? 14 : 8;
+            int cut = Ui.S(expanded ? 14 : 8);
             using (GraphicsPath path = AkGeometry.Notch(new Rectangle(0, 0, Width + 1, Height + 1), cut, cut, 0))
             {
                 Region old = Region;
@@ -4637,14 +5403,14 @@ namespace DshFloatWidget
         {
             base.OnPaint(e);
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            int cut = expanded ? 14 : 8;
+            int cut = Ui.S(expanded ? 14 : 8);
             using (GraphicsPath path = AkGeometry.Notch(new Rectangle(0, 0, Width - 1, Height - 1), cut, cut, 0))
             using (Pen pen = new Pen(Color.FromArgb(36, 76, 118), 1F))
             {
                 e.Graphics.DrawPath(pen, path);
-                using (Pen brand = new Pen(Orange, 2F))
+                using (Pen brand = new Pen(Orange, Ui.F(2f)))
                 {
-                    e.Graphics.DrawLine(brand, 0, Height - 3, 0, Height - 1 - cut);
+                    e.Graphics.DrawLine(brand, 0, Height - Ui.S(3), 0, Height - 1 - cut);
                 }
             }
         }
@@ -4719,6 +5485,11 @@ namespace DshFloatWidget
                     }
                     UpdateResidentButton();
                     UpdateLockButton();
+                    if (settings.ContainsKey("reportInterval") || settings.ContainsKey("reportIntervalSeconds"))
+                    {
+                        string intervalKey = settings.ContainsKey("reportInterval") ? "reportInterval" : "reportIntervalSeconds";
+                        reportIntervalSeconds = ClampReportInterval(JsonHelp.Int(settings, intervalKey, reportIntervalSeconds));
+                    }
                     UpdateSettingsUi();
                     bool anchorMatches = toggleAnchorValid && toggleAnchor.X == savedX && toggleAnchor.Y == savedY;
                     if (!anchorMatches && savedX > -100000 && savedY > -100000 && IsPositionVisible(savedX, savedY))
@@ -4777,6 +5548,16 @@ namespace DshFloatWidget
             {
                 ApplyShotStyle();
                 UpdateSettingsUi();
+            }
+            if (liveSettings != null && (liveSettings.ContainsKey("reportInterval") || liveSettings.ContainsKey("reportIntervalSeconds")))
+            {
+                string intervalKey = liveSettings.ContainsKey("reportInterval") ? "reportInterval" : "reportIntervalSeconds";
+                int nextInterval = ClampReportInterval(JsonHelp.Int(liveSettings, intervalKey, reportIntervalSeconds));
+                if (nextInterval != reportIntervalSeconds)
+                {
+                    reportIntervalSeconds = nextInterval;
+                    UpdateReportIntervalUi();
+                }
             }
 
             // 命令（show / hide / quit）
@@ -4850,6 +5631,7 @@ namespace DshFloatWidget
             {
                 lblModelMeta.Text = activeModelDetail.Length > 0 ? activeModelDetail : activeModelMeta;
             }
+            ApplyProgressReport(JsonHelp.Dict(state, "progressReport"));
             ApplySessionList(state);
             ApplyModelList(state);
 
@@ -4862,6 +5644,7 @@ namespace DshFloatWidget
                 currentPending = pending;
                 if (pending != null)
                 {
+                    if (reportOpen) SetReportOpen(false);
                     SetupPending(pending);
                     if (!Visible)
                     {
@@ -5389,16 +6172,17 @@ namespace DshFloatWidget
                 lblPendingDetail.Text = DisplayReason(p);
                 pnlCustom.Visible = false;
                 flowOptions.Visible = true;
-                flowOptions.Size = new Size(Math.Max(120, pnlPending.Width - 18), 72);
+                flowOptions.Size = new Size(Math.Max(Ui.S(120), pnlPending.Width - Ui.S(18)), Ui.S(72));
                 flowOptions.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-                int bw = Math.Max(90, (pnlPending.Width - 36) / 2);
-                Button allow = MakeButton("允许一次", Green, Color.White, bw, 42, true);
+                int bw = Math.Max(Ui.S(90), (pnlPending.Width - Ui.S(36)) / 2);
+                Button allow = MakeButton("允许一次", Green, Color.White, bw, Ui.S(42), true);
                 allow.Click += async delegate(object s, EventArgs e) { await SubmitApproval("allowed-once"); };
-                Button deny = MakeButton("拒绝", Red, Color.White, bw, 42, true);
+                Button deny = MakeButton("拒绝", Red, Color.White, bw, Ui.S(42), true);
                 deny.Click += async delegate(object s, EventArgs e) { await SubmitApproval("rejected"); };
                 flowOptions.Controls.Add(allow);
                 flowOptions.Controls.Add(deny);
                 btnDelegate.Text = "在 DSH 中处理";
+                LayoutPending();
             }
             else
             {
@@ -5440,14 +6224,14 @@ namespace DshFloatWidget
             lblPendingTag.ForeColor = AccentLight;
             string header = JsonHelp.Str(q, "header");
             string question = JsonHelp.Str(q, "question");
+            List<object> options = JsonHelp.List(q, "options");
             lblPendingTitle.Text = (header.Length > 0 ? header + " · " : string.Empty) + question;
-            lblPendingDetail.Text = JsonHelp.Str(q, "detail", "请选择下面的选项，或直接输入回答。");
+            lblPendingDetail.Text = JsonHelp.Str(q, "detail", options.Count > 0 ? "请选择下面的选项，或直接输入回答。" : "没有预设选项，请直接输入你的回答。");
             flowOptions.Controls.Clear();
             tbCustom.Text = string.Empty;
             tbCustom.Enabled = true;
             bool multi = JsonHelp.Bool(q, "multiSelect", false);
-            List<object> options = JsonHelp.List(q, "options");
-            int fullWidth = Math.Max(140, pnlPending.Width - 34);
+            int fullWidth = Math.Max(Ui.S(140), pnlPending.Width - Ui.S(24) - SystemInformation.VerticalScrollBarWidth);
             if (options.Count == 0)
             {
                 flowOptions.Visible = false;
@@ -5457,7 +6241,6 @@ namespace DshFloatWidget
             else
             {
                 flowOptions.Visible = true;
-                flowOptions.Size = new Size(Math.Max(120, pnlPending.Width - 18), Math.Max(70, pnlPending.Height - 130 - 86));
                 if (multi)
                 {
                     foreach (object item in options)
@@ -5465,12 +6248,12 @@ namespace DshFloatWidget
                         Dictionary<string, object> opt = JsonHelp.AsDict(item);
                         if (opt == null) continue;
                         string label = JsonHelp.Str(opt, "label");
-                        CheckBox cb = new CheckBox();
+                        AkCheck cb = new AkCheck();
                         cb.Text = label;
                         cb.Tag = label;
                         cb.AutoSize = false;
                         cb.Width = fullWidth;
-                        cb.Height = 28;
+                        cb.Height = OptionHeight(label, fullWidth - Ui.S(42));
                         cb.ForeColor = TextMain;
                         cb.BackColor = Bg;
                         cb.Font = fontNormal;
@@ -5488,7 +6271,7 @@ namespace DshFloatWidget
                         if (opt == null) continue;
                         string label = JsonHelp.Str(opt, "label");
                         if (label.Length == 0) continue;
-                        Button b = MakeButton(label, BgCard, TextMain, fullWidth, 36, false);
+                        Button b = MakeButton(label, BgCard, TextMain, fullWidth, OptionHeight(label, fullWidth - Ui.S(20)), false);
                         b.TextAlign = ContentAlignment.MiddleLeft;
                         string captured = label;
                         b.Click += async delegate(object s, EventArgs e)
@@ -5505,6 +6288,49 @@ namespace DshFloatWidget
             }
             btnDelegate.Enabled = true;
             btnDelegate.Text = "在 DSH 中处理";
+            LayoutPending();
+        }
+
+        private int OptionHeight(string label, int textWidth)
+        {
+            int one = TextRenderer.MeasureText("中", fontButton).Height;
+            int all = TextRenderer.MeasureText(label, fontButton, new Size(Math.Max(1, textWidth), 10000), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height;
+            return all <= one * 3 / 2 ? Ui.S(36) : Math.Max(Ui.S(44), Math.Min(all, one * 3) + Ui.S(14));
+        }
+
+        private int LabelHeight(Label label, int width, int maxLines)
+        {
+            int one = TextRenderer.MeasureText("中", label.Font).Height;
+            int all = TextRenderer.MeasureText(label.Text, label.Font, new Size(width, 10000), TextFormatFlags.WordBreak).Height;
+            return Math.Max(one, Math.Min(all, one * maxLines)) + Ui.S(4);
+        }
+
+        // 页眉与设置/汇报页一致；正文按内容高度排布，输入区固定在底部，选项区占余下空间。
+        private void LayoutPending()
+        {
+            if (pnlPending == null || pnlBody == null) return;
+            int w = ClientSize.Width;
+            int h = pnlBody.Height;
+            int cw = Math.Max(Ui.S(160), w - Ui.S(24));
+            lblPendingTag.SetBounds(Ui.S(12), Ui.S(2), cw, Ui.S(31));
+            lblPendingTitle.SetBounds(Ui.S(12), Ui.S(38), cw, LabelHeight(lblPendingTitle, cw, 4));
+            lblPendingDetail.SetBounds(Ui.S(12), lblPendingTitle.Bottom + Ui.S(4), cw, LabelHeight(lblPendingDetail, cw, 4));
+            int top = lblPendingDetail.Bottom + Ui.S(10);
+            btnDelegate.SetBounds(Ui.S(12), h - Ui.S(34), cw, Ui.S(26));
+            int customTop = btnDelegate.Top - Ui.S(62);
+            bool approval = pendingKind == "approval";
+            bool noOptions = !approval && flowOptions.Controls.Count == 0;
+            if (noOptions) customTop = Math.Min(customTop, top);
+            pnlCustom.SetBounds(Ui.S(12), customTop, cw, Ui.S(54));
+            int flowBottom = approval ? Math.Min(btnDelegate.Top - Ui.S(8), top + Ui.S(52)) : customTop - Ui.S(6);
+            flowOptions.SetBounds(Ui.S(12), top, cw, Math.Max(Ui.S(40), flowBottom - top));
+            if (!approval)
+            {
+                int total = flowOptions.Padding.Vertical;
+                foreach (Control c in flowOptions.Controls) { c.Margin = new Padding(0, Ui.S(3), 0, Ui.S(3)); total += c.Height + c.Margin.Vertical; }
+                int optionWidth = total > flowOptions.Height ? cw - SystemInformation.VerticalScrollBarWidth : cw;
+                foreach (Control c in flowOptions.Controls) c.Width = optionWidth;
+            }
         }
 
         private void SubmitCustomOrMulti()
@@ -5653,6 +6479,7 @@ namespace DshFloatWidget
             {
                 if (!createdNew) return;
                 try { SetProcessDPIAware(); } catch { }
+            Ui.Init();
                 string appData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
                 string dataDir = Path.Combine(appData, "dsh-float-widget");
                 try { Directory.CreateDirectory(dataDir); } catch { }

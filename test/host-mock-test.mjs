@@ -255,6 +255,58 @@ assert.ok(!JSON.stringify(state.messages).includes('草稿'), 'reasoning text mu
   assert.equal((await getState()).progress, null, 'idle agent clears progress');
 }
 
+// 2c. 进展汇报：定时汇总、卡住判定、手动汇报、工具等待与完成归档
+{
+  const emit = (type, data, time) => handlers['session/event'][0](agent.session, { type, data, time });
+  const now = Date.now();
+  agent.status = 'running';
+  emit('turn/start', { turn: 7 }, now - 600000);
+  state = await getState();
+  assert.equal(state.progressReport.active, true);
+  assert.equal(state.progressReport.intervalSeconds, 60, 'default report interval is 1 minute');
+  assert.ok(state.progressReport.modelLabel.length > 0, 'report identifies the current model');
+  assert.equal(state.progressReport.health, 'stalled');
+  assert.match(state.progressReport.title, /疑似卡住/);
+  assert.ok(state.progressReport.note.includes('距上次事件'));
+  assert.equal(state.progressReport.items[0].kind, 'periodic');
+  assert.equal(state.progressReport.items[0].health, 'stalled');
+  assert.ok(state.progressReport.items.some(item => item.kind === 'start'));
+
+  emit('step/start', { turn: 7, step: 1 }, now - 595000);
+  emit('tool/call', { turn: 7, step: 1, callId: 'rpt1', name: 'bash' }, now - 400000);
+  state = await getState();
+  assert.equal(state.progressReport.phase, 'tool');
+  assert.equal(state.progressReport.tool, 'bash');
+  assert.equal(state.progressReport.health, 'stalled');
+  assert.ok(state.progressReport.note.includes('距上次事件'));
+  assert.ok(state.progressReport.items.some(item => item.kind === 'tool' && item.title.includes('bash')));
+
+  const manual = await post('/report-now', {});
+  assert.equal(manual.status, 200);
+  assert.equal(manual.body.ok, true);
+  assert.equal(manual.body.progressReport.items[0].kind, 'manual');
+  emit('tool/result', { turn: 7, step: 1, message: { toolCallId: 'rpt1', content: [] } }, now - 1000);
+  state = await getState();
+  assert.equal(state.progressReport.phase, 'thinking');
+  assert.equal(state.progressReport.health, 'ok');
+  assert.equal(state.progressReport.items[0].kind, 'tool');
+  assert.ok(state.progressReport.items[0].title.includes('返回'));
+  emit('turn/end', { turn: 7, reason: { kind: 'completed' } }, now);
+  state = await getState();
+  assert.equal(state.progressReport.active, false);
+  assert.equal(state.progressReport.health, 'done');
+  assert.equal(state.progressReport.items[0].kind, 'final');
+  assert.match(state.progressReport.title, /任务完成/);
+  agent.status = 'idle';
+  state = await getState();
+  assert.equal(state.progress.active, false);
+  assert.equal(state.progressReport.active, false, 'finished report remains viewable after progress clears');
+  assert.equal(state.progressReport.health, 'done');
+  const manualIdle = await post('/report-now', {});
+  assert.equal(manualIdle.status, 200);
+  assert.equal(manualIdle.body.ok, false);
+}
+
 // 模拟小窗在线：持续轮询 /state 留下心跳（不启动真实 exe）。
 let fakePoll = setInterval(() => { fetch(base + '/state', { headers: { ...auth, 'x-float-client': 'widget' } }).catch(() => {}); }, 450);
 await sleep(600);
@@ -507,6 +559,18 @@ assert.equal((await getState()).settings.glass, false, 'zero strength turns glas
 await post('/settings', { glassStrength: 70 });
 assert.equal((await getState()).settings.glassStrength, 70);
 assert.equal((await getState()).settings.glass, true);
+const reportIntervalRes = await post('/settings', { reportInterval: 300 });
+assert.equal(reportIntervalRes.body.settings.reportInterval, 300, 'report interval saved');
+assert.equal(JSON.parse(fs.readFileSync(path.join(tmp, 'dsh-float-widget', 'widget.json'), 'utf8')).reportInterval, 300);
+await post('/settings', { reportInterval: 9999 });
+assert.equal((await getState()).settings.reportInterval, 3600, 'report interval clamped to 60 minutes');
+await post('/settings', { reportInterval: 1 });
+assert.equal((await getState()).settings.reportInterval, 60, 'report interval clamped to 1 minute');
+await post('/settings', { reportInterval: 150 });
+assert.equal((await getState()).settings.reportInterval, 180, 'report interval rounded to whole minutes');
+await post('/settings', { reportInterval: 'no' });
+assert.equal((await getState()).settings.reportInterval, 180, 'invalid report interval ignored');
+assert.equal((await getState()).settings.glassStrength, 70, 'report interval does not disturb other settings');
 
 // 10.6 自定义背景图片：上传即复制托管、原文件可删除；限制类型/内容/大小；可恢复默认
 const samplePng = path.join(tmp, 'sample-background.png');

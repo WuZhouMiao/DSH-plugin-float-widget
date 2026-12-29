@@ -38,6 +38,10 @@ const MODEL_METADATA_URL = 'https://api.lumdatech.com/api/v1/models';
 const MODEL_METADATA_TTL_MS = 10 * 60 * 1000;
 const MODEL_METADATA_TIMEOUT_MS = 3500;
 const CUSTOM_SOURCE_TIMEOUT_MS = 10000;
+const REPORT_INTERVAL_MIN_SECONDS = 60;
+const REPORT_INTERVAL_MAX_SECONDS = 3600;
+const REPORT_INTERVAL_DEFAULT_SECONDS = 60;
+const MAX_REPORT_ITEMS = 20;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function removeBackgroundFiles() {
@@ -325,6 +329,24 @@ function truncate(text, max) {
   return s.length > max ? s.slice(0, max - 1) + '…' : s;
 }
 
+function formatDuration(ms) {
+  const total = Math.max(0, Math.round((Number(ms) || 0) / 1000));
+  if (total < 60) return `${total} 秒`;
+  const minutes = Math.floor(total / 60);
+  const seconds = total % 60;
+  if (minutes < 60) return seconds ? `${minutes} 分 ${seconds} 秒` : `${minutes} 分钟`;
+  const hours = Math.floor(minutes / 60);
+  const restMinutes = minutes % 60;
+  return restMinutes ? `${hours} 小时 ${restMinutes} 分` : `${hours} 小时`;
+}
+
+function clampReportInterval(value) {
+  const number = toFiniteNumber(value);
+  if (number === null) return REPORT_INTERVAL_DEFAULT_SECONDS;
+  const clamped = Math.max(REPORT_INTERVAL_MIN_SECONDS, Math.min(REPORT_INTERVAL_MAX_SECONDS, number));
+  return Math.round(clamped / 60) * 60;
+}
+
 function isSystemUserText(text) {
   const value = String(text ?? '').trimStart();
   return value.startsWith('<system-reminder>')
@@ -410,6 +432,7 @@ class FloatRuntime {
     this.sessionModels = new Map();
     this.sessionModelOverrides = new Map();
     this.progressBySession = new Map();
+    this.reportsBySession = new Map();
   }
 
   log(message, error) {
@@ -518,6 +541,10 @@ class FloatRuntime {
       else if (typeof patch?.[key] === 'string') next[key] = patch[key];
     }
     if (typeof patch?.snapEnabled === 'boolean') next.snapEnabled = patch.snapEnabled;
+    if (patch && typeof patch === 'object' && Object.prototype.hasOwnProperty.call(patch, 'reportInterval')) {
+      const reportInterval = toFiniteNumber(patch.reportInterval);
+      if (reportInterval !== null) next.reportInterval = clampReportInterval(reportInterval);
+    }
     // 截图页独立的吸附 / 透明度 / 毛玻璃设置。
     if (typeof patch?.shotSnap === 'boolean') next.shotSnap = patch.shotSnap;
     for (const [key, min] of [['shotOpacity', 45], ['shotGlass', 0]]) {
@@ -718,6 +745,7 @@ class FloatRuntime {
       p.finishedAt = 0;
       p.done = false;
       p.value = 6;
+      this.recordProgressMilestone(sessionId, p, type, data, now);
       return;
     }
 
@@ -734,6 +762,7 @@ class FloatRuntime {
       if (!p.startedAt) p.startedAt = now;
       const base = Math.min(72, 10 + Math.max(0, p.step - 1) * 7);
       p.value = Math.max(p.value, base);
+      this.recordProgressMilestone(sessionId, p, type, data, now);
       return;
     }
 
@@ -756,7 +785,7 @@ class FloatRuntime {
       const name = String(data.name ?? data.toolName ?? '工具');
       const key = callId || `call-${now}-${p.pendingTools.size}`;
       if (!p.pendingTools.has(key)) {
-        p.pendingTools.set(key, name);
+        p.pendingTools.set(key, { name, startedAt: now, step: p.step || 0 });
         p.toolsStarted += 1;
       }
       p.phase = 'tool';
@@ -765,6 +794,7 @@ class FloatRuntime {
       p.lastEventAt = now;
       const base = Math.min(72, 10 + Math.max(0, p.step - 1) * 7);
       p.value = Math.min(86, Math.max(p.value, base + 6 + Math.min(6, p.toolsDone * 2)));
+      this.recordProgressMilestone(sessionId, p, type, data, now, { toolName: name });
       return;
     }
 
@@ -773,11 +803,14 @@ class FloatRuntime {
       if (!p || !p.active) return;
       const callId = String(data.message?.toolCallId ?? data.message?.source?.callId ?? data.callId ?? '');
       let removed = false;
+      let removedName = '';
       if (callId && p.pendingTools.has(callId)) {
+        removedName = p.pendingTools.get(callId)?.name ?? '';
         p.pendingTools.delete(callId);
         removed = true;
       } else if (p.pendingTools.size > 0) {
         const firstKey = p.pendingTools.keys().next().value;
+        removedName = p.pendingTools.get(firstKey)?.name ?? '';
         p.pendingTools.delete(firstKey);
         removed = true;
       }
@@ -792,6 +825,7 @@ class FloatRuntime {
       } else {
         p.value = Math.min(90, Math.max(p.value, base + 6 + Math.min(8, p.toolsDone * 2)));
       }
+      this.recordProgressMilestone(sessionId, p, type, data, now, { toolName: removedName, removed });
       return;
     }
 
@@ -809,6 +843,7 @@ class FloatRuntime {
       } else {
         p.phase = 'thinking';
       }
+      this.recordProgressMilestone(sessionId, p, type, data, now, { hasToolCall });
       return;
     }
 
@@ -828,11 +863,15 @@ class FloatRuntime {
         p.done = false;
         p.finishedAt = now;
       }
+      this.recordProgressMilestone(sessionId, p, type, data, now, { kind });
     }
   }
 
   snapshotProgress(p, now) {
-    const names = [...p.pendingTools.values()];
+    const pending = [...p.pendingTools.values()];
+    const names = pending.map((item) => typeof item === 'string' ? item : String(item?.name ?? '工具'));
+    const startedAt = pending.length ? Math.min(...pending.map((item) => Number(item?.startedAt) || now)) : 0;
+    const lastEventAt = Number(p.lastEventAt) || now;
     return {
       active: p.active === true,
       phase: p.phase || 'thinking',
@@ -845,6 +884,10 @@ class FloatRuntime {
       value: Math.max(0, Math.min(100, Math.round(Number(p.value) || 0))),
       startedAt: Number(p.startedAt) || now,
       elapsedMs: Math.max(0, now - (Number(p.startedAt) || now)),
+      lastEventAt,
+      idleMs: Math.max(0, now - lastEventAt),
+      toolStartedAt: startedAt,
+      toolElapsedMs: startedAt ? Math.max(0, now - startedAt) : 0,
     };
   }
 
@@ -876,6 +919,266 @@ class FloatRuntime {
       this.progressBySession.set(sessionId, entry);
     }
     return this.snapshotProgress(entry, now);
+  }
+
+  // ---------- 进展汇报 ----------
+  reportIntervalSeconds() {
+    return clampReportInterval(this.readSettings().reportInterval);
+  }
+
+  phaseLabel(phase) {
+    if (phase === 'thinking') return '思考中';
+    if (phase === 'tool') return '执行工具';
+    if (phase === 'finishing') return '收尾输出';
+    if (phase === 'done') return '已完成';
+    return phase ? String(phase) : '处理中';
+  }
+
+  healthForSnapshot(snap, now, intervalSeconds) {
+    const intervalMs = clampReportInterval(intervalSeconds) * 1000;
+    const isTool = snap?.phase === 'tool';
+    const warnAfterMs = isTool ? Math.max(30000, intervalMs * 2) : Math.max(20000, intervalMs);
+    const stallAfterMs = isTool ? Math.max(90000, intervalMs * 6) : Math.max(60000, intervalMs * 4);
+    const idleMs = Math.max(0, Number(snap?.idleMs) || 0);
+    if (idleMs >= stallAfterMs) return { health: 'stalled', healthText: '疑似卡住', warnAfterMs, stallAfterMs, idleMs };
+    if (idleMs >= warnAfterMs) return { health: 'slow', healthText: '较久未更新', warnAfterMs, stallAfterMs, idleMs };
+    return { health: 'ok', healthText: '运行正常', warnAfterMs, stallAfterMs, idleMs };
+  }
+
+  reportLiveText(snap, healthInfo, intervalSeconds) {
+    const phase = this.phaseLabel(snap?.phase);
+    const step = Number(snap?.step) || 0;
+    const turn = Number(snap?.turn) || 0;
+    const elapsed = formatDuration(snap?.elapsedMs || 0);
+    const idle = formatDuration(healthInfo.idleMs || 0);
+    const tool = snap?.tool || '';
+    const toolCount = Number(snap?.toolCount) || 0;
+    const stepText = step > 0 ? `第 ${step} 步` : '当前步骤';
+    const turnText = turn > 0 ? `（第 ${turn} 轮）` : '';
+    let detail;
+    if (snap?.phase === 'tool') {
+      const parallel = toolCount > 1 ? ` 等 ${toolCount} 个并行工具` : '';
+      detail = `${stepText}${turnText}正在执行 ${tool || '工具'}${parallel}，已等待 ${formatDuration(snap?.toolElapsedMs || 0)}。`;
+    } else if (snap?.phase === 'thinking') {
+      detail = `${stepText}${turnText}正在思考，累计已运行 ${elapsed}。`;
+    } else if (snap?.phase === 'finishing') {
+      detail = `模型正在整理最终回复，累计已运行 ${elapsed}。`;
+    } else if (snap?.phase === 'done') {
+      detail = `本轮任务已完成，累计用时 ${elapsed}。`;
+    } else {
+      detail = `${phase}，累计已运行 ${elapsed}。`;
+    }
+    if (healthInfo.health === 'stalled') {
+      return {
+        title: `疑似卡住 · ${phase}`,
+        detail,
+        note: `距上次事件 ${idle}，超过 ${formatDuration(healthInfo.stallAfterMs)} 未更新，可能卡在“${phase}”；请查看下方最近汇报，或回到 DSH 确认。`,
+      };
+    }
+    if (healthInfo.health === 'slow') {
+      return {
+        title: `响应较慢 · ${phase}`,
+        detail,
+        note: `距上次事件 ${idle}，超过 ${formatDuration(healthInfo.warnAfterMs)} 未更新；若持续无变化，可能正在等待耗时工具或已卡住。`,
+      };
+    }
+    return {
+      title: `运行正常 · ${phase}`,
+      detail,
+      note: `距上次事件 ${idle} · 已运行 ${elapsed} · 工具 ${Number(snap?.toolsDone) || 0}/${Number(snap?.toolsStarted) || 0} 完成`,
+    };
+  }
+
+  appendReportItem(rs, at, kind, title, detail, note, health = 'ok', healthText = '运行正常', phase = '') {
+    rs.seq += 1;
+    rs.items.unshift({
+      seq: rs.seq,
+      at,
+      kind,
+      phase,
+      health,
+      healthText,
+      title,
+      detail,
+      note: note || '',
+    });
+    if (rs.items.length > MAX_REPORT_ITEMS) rs.items.length = MAX_REPORT_ITEMS;
+  }
+
+  ensureActiveReport(sessionId, snap, now, modelKey = '', modelLabel = '') {
+    let rs = this.reportsBySession.get(sessionId);
+    if (rs && rs.active) return rs;
+    rs = {
+      active: true,
+      sessionId,
+      startedAt: Number(snap?.startedAt) || now,
+      modelKey: modelKey || rs?.modelKey || '',
+      modelLabel: modelLabel || rs?.modelLabel || '',
+      seq: 0,
+      items: [],
+      lastReportAt: now,
+      lastSnapshot: snap || null,
+      final: null,
+    };
+    this.reportsBySession.set(sessionId, rs);
+    this.appendReportItem(rs, now, 'start', '开始执行任务', `第 ${Number(snap?.turn) || 1} 轮开始，模型正在思考。`, '定期汇报会记录当前步骤、正在执行的工具与等待时长。', 'ok', '运行正常', snap?.phase || 'thinking');
+    return rs;
+  }
+
+  appendPeriodicReport(rs, snap, now, intervalSeconds, kind = 'periodic') {
+    const healthInfo = this.healthForSnapshot(snap, now, intervalSeconds);
+    const live = this.reportLiveText(snap, healthInfo, intervalSeconds);
+    const prefix = kind === 'manual' ? '手动汇报' : '';
+    const title = prefix ? `${prefix} · ${live.title}` : live.title;
+    const toolSummary = `工具 ${Number(snap?.toolsDone) || 0}/${Number(snap?.toolsStarted) || 0} 完成`;
+    const note = `已运行 ${formatDuration(snap?.elapsedMs || 0)} · 距上次事件 ${formatDuration(healthInfo.idleMs)} · ${toolSummary}`;
+    this.appendReportItem(rs, now, kind, title, live.detail, note, healthInfo.health, healthInfo.healthText, snap?.phase || '');
+  }
+
+  recordProgressMilestone(sessionId, p, type, data, now, extra = {}) {
+    let rs = this.reportsBySession.get(sessionId);
+    if (type === 'turn/start') {
+      const snap = this.snapshotProgress(p, now);
+      rs = {
+        active: true,
+        sessionId,
+        startedAt: snap.startedAt,
+        modelKey: rs?.modelKey || '',
+        modelLabel: rs?.modelLabel || '',
+        seq: 0,
+        items: [],
+        lastReportAt: now,
+        lastSnapshot: snap,
+        final: null,
+      };
+      this.reportsBySession.set(sessionId, rs);
+      this.appendReportItem(rs, now, 'start', '开始执行任务', `第 ${snap.turn || 1} 轮开始，模型正在思考。`, '定期汇报会记录当前步骤、正在执行的工具与等待时长。', 'ok', '运行正常', snap.phase);
+      return;
+    }
+    const snap = this.snapshotProgress(p, now);
+    if (!rs || !rs.active) rs = this.ensureActiveReport(sessionId, snap, now);
+    rs.lastSnapshot = snap;
+    if (type === 'step/start') {
+      const step = Number(p.step) || snap.step || 1;
+      this.appendReportItem(rs, now, 'step', `进入第 ${step} 步`, `模型开始第 ${step} 步思考${snap.turn ? `（第 ${snap.turn} 轮）` : ''}。`, `已运行 ${formatDuration(snap.elapsedMs)}。`, 'ok', '运行正常', snap.phase);
+      return;
+    }
+    if (type === 'tool/call') {
+      const name = String(extra.toolName || snap.tool || '工具');
+      const names = [...p.pendingTools.values()].map((item) => typeof item === 'string' ? item : String(item?.name ?? '工具'));
+      this.appendReportItem(rs, now, 'tool', `调用工具 ${name}`, `第 ${snap.step || '?'} 步 · 已调用 ${snap.toolsStarted} 个工具，正在等待 ${snap.toolCount} 个返回。`, names.length ? `等待中：${truncate(names.join('、'), 80)}` : '', 'ok', '运行正常', snap.phase);
+      return;
+    }
+    if (type === 'tool/result') {
+      const name = String(extra.toolName || '');
+      const title = name ? `工具 ${name} 返回` : '工具返回';
+      const detail = extra.removed
+        ? `已完成 ${snap.toolsDone}/${snap.toolsStarted} 个工具调用，模型继续处理。`
+        : `收到工具结果，已完成 ${snap.toolsDone}/${snap.toolsStarted} 个工具调用。`;
+      const names = [...p.pendingTools.values()].map((item) => typeof item === 'string' ? item : String(item?.name ?? '工具'));
+      const note = names.length ? `仍在等待 ${names.length} 个工具：${truncate(names.join('、'), 80)}` : '当前没有等待中的工具，模型继续思考。';
+      this.appendReportItem(rs, now, 'tool', title, detail, note, 'ok', '运行正常', snap.phase);
+      return;
+    }
+    if (type === 'assistant/message') {
+      if (!extra.hasToolCall) {
+        this.appendReportItem(rs, now, 'milestone', '模型正在收尾', '已生成回复内容，正在整理最终输出。', `已运行 ${formatDuration(snap.elapsedMs)}。`, 'ok', '运行正常', snap.phase);
+      }
+      return;
+    }
+    if (type === 'turn/end') {
+      const kind = String(extra.kind ?? '');
+      const elapsed = formatDuration(now - (Number(p.startedAt) || now));
+      const final = kind === 'completed'
+        ? { health: 'done', healthText: '已完成', title: '任务完成', detail: `共调用 ${p.toolsStarted} 个工具，完成 ${p.toolsDone} 个，用时 ${elapsed}。`, note: `最后阶段：${this.phaseLabel(p.phase)}` }
+        : { health: 'ended', healthText: '未完成', title: '任务未正常完成', detail: `结束原因：${kind || '未知'} · 用时 ${elapsed} · 最后阶段：${this.phaseLabel(p.phase)}。`, note: '建议回到 DSH 查看具体错误或重新发起任务。' };
+      this.appendReportItem(rs, now, 'final', final.title, final.detail, final.note, final.health, final.healthText, p.phase);
+      rs.active = false;
+      rs.final = { ...final, at: now, phase: p.phase, snapshot: snap };
+      rs.lastSnapshot = snap;
+    }
+  }
+
+  updateProgressReport(sessionId, agent, progress, now, modelInfo, currentModel) {
+    const intervalSeconds = this.reportIntervalSeconds();
+    const modelKey = currentModel ? `${currentModel.provider}::${currentModel.model}` : '';
+    const modelLabel = modelInfo?.name ?? currentModel?.model ?? '';
+    let rs = sessionId ? this.reportsBySession.get(sessionId) : null;
+    if (progress && progress.active) {
+      if (!rs || !rs.active) rs = this.ensureActiveReport(sessionId, progress, now, modelKey, modelLabel);
+      else {
+        if (modelKey) rs.modelKey = modelKey;
+        if (modelLabel) rs.modelLabel = modelLabel;
+      }
+      rs.lastSnapshot = progress;
+      const healthInfo = this.healthForSnapshot(progress, now, intervalSeconds);
+      if (now - rs.lastReportAt >= intervalSeconds * 1000) {
+        this.appendPeriodicReport(rs, progress, now, intervalSeconds, 'periodic');
+        rs.lastReportAt = now;
+      }
+      const live = this.reportLiveText(progress, healthInfo, intervalSeconds);
+      return {
+        active: true,
+        sessionId,
+        sessionTitle: this.sessionTitleFor(sessionId, agent),
+        modelKey: rs.modelKey,
+        modelLabel: rs.modelLabel,
+        intervalSeconds,
+        updatedAt: now,
+        phase: progress.phase,
+        phaseLabel: this.phaseLabel(progress.phase),
+        step: progress.step,
+        turn: progress.turn,
+        tool: progress.tool,
+        toolCount: progress.toolCount,
+        toolElapsedMs: progress.toolElapsedMs,
+        toolsStarted: progress.toolsStarted,
+        toolsDone: progress.toolsDone,
+        value: progress.value,
+        startedAt: rs.startedAt,
+        elapsedMs: progress.elapsedMs,
+        idleMs: healthInfo.idleMs,
+        health: healthInfo.health,
+        healthText: healthInfo.healthText,
+        warnAfterMs: healthInfo.warnAfterMs,
+        stallAfterMs: healthInfo.stallAfterMs,
+        title: live.title,
+        detail: live.detail,
+        note: live.note,
+        items: rs.items,
+      };
+    }
+    if (rs && rs.active) {
+      // 正常结束会由 turn/end 落一条 final；这里兜底处理事件丢失或托管进程中断。
+      const final = {
+        health: 'ended', healthText: '未完成', title: '任务已停止',
+        detail: '未收到 turn/end 完成事件，任务可能被中断或已结束。',
+        note: '请回到 DSH 查看会话结果。',
+      };
+      this.appendReportItem(rs, now, 'final', final.title, final.detail, final.note, final.health, final.healthText, '');
+      rs.active = false;
+      rs.final = { ...final, at: now, phase: '' };
+    }
+    const base = { sessionId, modelKey: rs?.modelKey || modelKey, modelLabel: rs?.modelLabel || modelLabel, intervalSeconds, updatedAt: now };
+    if (rs && rs.final) {
+      return { ...base, active: false, phase: rs.final.phase || 'done', phaseLabel: this.phaseLabel(rs.final.phase), health: rs.final.health, healthText: rs.final.healthText, title: rs.final.title, detail: rs.final.detail, note: rs.final.note || '', elapsedMs: rs.final.snapshot?.elapsedMs ?? rs.lastSnapshot?.elapsedMs ?? 0, idleMs: 0, value: rs.final.health === 'done' ? 100 : Number(rs.final.snapshot?.value) || 0, items: rs.items };
+    }
+    return {
+      ...base, active: false, phase: 'idle', phaseLabel: '空闲', health: 'idle', healthText: '空闲',
+      title: '暂无进展汇报', detail: '当前没有正在执行的任务。在 DSH 中开始对话后，这里会显示模型的实时状态与定期汇报。',
+      note: '', elapsedMs: 0, idleMs: 0, value: 0, items: rs?.items ?? [],
+    };
+  }
+
+  forceProgressReport(sessionId, agent, now, currentModel, modelInfo) {
+    const progress = this.progressFor(sessionId, agent, now);
+    const rs = sessionId ? this.reportsBySession.get(sessionId) : null;
+    if (!progress || !progress.active || !rs || !rs.active) return { ok: false, error: '当前没有正在执行的任务。', progressReport: this.updateProgressReport(sessionId, agent, progress, now, modelInfo, currentModel) };
+    rs.lastSnapshot = progress;
+    const intervalSeconds = this.reportIntervalSeconds();
+    this.appendPeriodicReport(rs, progress, now, intervalSeconds, 'manual');
+    rs.lastReportAt = now;
+    return { ok: true, progressReport: this.updateProgressReport(sessionId, agent, progress, now, modelInfo, currentModel) };
   }
 
   async sendMessage(rawText, image) {
@@ -1387,6 +1690,8 @@ class FloatRuntime {
     const currentModel = this.currentSelectionFor(activeId);
     const modelInfo = currentModel ? this.models.find((choice) => choice.provider === currentModel.provider && choice.id === currentModel.model) : null;
     const modelLabels = modelInfo ? modelMetaLabels(this.modelMetadata.get(modelInfo.id) ?? null) : null;
+    const progress = this.progressFor(activeId, agent, now);
+    const progressReport = this.updateProgressReport(activeId, agent, progress, now, modelInfo, currentModel);
     const messages = activeId ? [...(this.transcripts.get(activeId) ?? [])].slice(-14) : [];
     const first = this.pending.values().next().value;
     let pending = null;
@@ -1406,7 +1711,8 @@ class FloatRuntime {
       now,
       activeSession: activeId ? { id: activeId, title: this.sessionTitleFor(activeId, agent) } : null,
       running: agent ? String(agent.status ?? '') : null,
-      progress: this.progressFor(activeId, agent, now),
+      progress,
+      progressReport,
       pending,
       pendingCount: this.pending.size,
       messages,
@@ -1430,13 +1736,17 @@ class FloatRuntime {
     const activeId = this.pickActiveSessionId();
     const agent = activeId ? this.ctx.agents?.get?.(activeId) : null;
     const now = Date.now();
+    const progress = this.progressFor(activeId, agent, now);
+    const currentModel = this.currentSelectionFor(activeId);
+    const modelInfo = currentModel ? this.models.find((choice) => choice.provider === currentModel.provider && choice.id === currentModel.model) : null;
     return {
       ok: true,
       running: this.widgetAlive(),
       resident: this.readResident(),
       pending: this.pending.size,
       activeSession: activeId ? { id: activeId, title: this.sessionTitleFor(activeId, agent) } : null,
-      progress: this.progressFor(activeId, agent, now),
+      progress,
+      progressReport: this.updateProgressReport(activeId, agent, progress, now, modelInfo, currentModel),
     };
   }
 
@@ -1493,6 +1803,15 @@ class FloatRuntime {
     if (url.pathname === '/settings') {
       // 悬浮窗进程运行在 DSH 沙箱内，未必能直接写 %LOCALAPPDATA%；设置统一交给 Host 落盘。
       writeJson(res, 200, { ok: true, settings: this.saveSettings(body) });
+      return;
+    }
+    if (url.pathname === '/report-now') {
+      const activeId = this.pickActiveSessionId();
+      const agent = activeId ? this.ctx.agents?.get?.(activeId) : null;
+      const currentModel = activeId ? this.currentSelectionFor(activeId) : null;
+      const modelInfo = currentModel ? this.models.find((choice) => choice.provider === currentModel.provider && choice.id === currentModel.model) : null;
+      const result = this.forceProgressReport(activeId, agent, Date.now(), currentModel, modelInfo);
+      writeJson(res, 200, result);
       return;
     }
     if (url.pathname === '/background') {
