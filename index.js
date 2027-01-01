@@ -1700,10 +1700,53 @@ class FloatRuntime {
   }
 
   // ---------- HTTP 桥接 ----------
-  buildState() {
+  // DSH 0.4 exposes passive execution state through sessionController.state().
+  // Keep the old agent.status read only as a fallback for older hosts / partial mocks.
+  async readSessionState(sessionId, agent) {
+    if (!sessionId) {
+      return { active: false, running: null, queued: 0, pendingInput: [], source: 'none' };
+    }
+    const controller = this.ctx.sessionController;
+    if (typeof controller?.state === 'function') {
+      let timer;
+      try {
+        const read = controller.state({ sessionId }, AbortSignal.timeout(1200));
+        // A misbehaving/older host bridge must never hold up the /state polling loop.
+        const value = await new Promise((resolve, reject) => {
+          timer = setTimeout(() => reject(new Error('会话状态读取超时')), 1600);
+          Promise.resolve(read).then(resolve, reject);
+        });
+        if (!value || typeof value.running !== 'boolean') {
+          throw new Error('sessionController.state 返回了无效状态');
+        }
+        return {
+          active: value.active === true,
+          running: value.running ? 'running' : 'idle',
+          queued: Array.isArray(value.queue) ? value.queue.length : 0,
+          pendingInput: Array.isArray(value.pendingInput) ? value.pendingInput.map(String) : [],
+          source: 'sessionController.state',
+        };
+      } catch (error) {
+        this.log('read session state failed; falling back to agent.status', error);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    if (!agent) return { active: false, running: null, queued: 0, pendingInput: [], source: 'none' };
+    return {
+      active: true,
+      running: String(agent.status ?? ''),
+      queued: 0,
+      pendingInput: [],
+      source: 'agent.status',
+    };
+  }
+
+  async buildState() {
     const activeId = this.pickActiveSessionId();
     if (activeId) this.activeSessionId = activeId;
     const agent = activeId ? this.ctx.agents?.get?.(activeId) : null;
+    const sessionState = await this.readSessionState(activeId, agent);
     const now = Date.now();
     const currentModel = this.currentSelectionFor(activeId);
     const modelInfo = currentModel ? this.models.find((choice) => choice.provider === currentModel.provider && choice.id === currentModel.model) : null;
@@ -1733,7 +1776,8 @@ class FloatRuntime {
       ok: true,
       now,
       activeSession: activeId ? { id: activeId, title: this.sessionTitleFor(activeId, agent) } : null,
-      running: agent ? String(agent.status ?? '') : null,
+      running: sessionState.running,
+      sessionState,
       progress,
       progressReport,
       pending,
@@ -1819,7 +1863,7 @@ class FloatRuntime {
         this.activeSessionId = activeId;
         await this.loadHistory(activeId);
       }
-      writeJson(res, 200, this.buildState());
+      writeJson(res, 200, await this.buildState());
       return;
     }
     if (req.method !== 'POST') { writeJson(res, 405, { ok: false, error: 'method not allowed' }); return; }
@@ -1880,7 +1924,7 @@ class FloatRuntime {
     if (url.pathname === '/select-session') {
       try {
         const sessionId = await this.selectSession(body?.sessionId);
-        writeJson(res, 200, { ok: true, sessionId, state: this.buildState() });
+        writeJson(res, 200, { ok: true, sessionId, state: await this.buildState() });
       } catch (error) {
         writeJson(res, 400, { ok: false, error: error?.message ?? String(error) });
       }
@@ -1889,7 +1933,7 @@ class FloatRuntime {
     if (url.pathname === '/select-model') {
       try {
         const { sessionId, selected } = await this.selectModel(body?.provider, body?.model);
-        writeJson(res, 200, { ok: true, sessionId, selected, state: this.buildState() });
+        writeJson(res, 200, { ok: true, sessionId, selected, state: await this.buildState() });
       } catch (error) {
         writeJson(res, 400, { ok: false, error: error?.message ?? String(error) });
       }

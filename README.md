@@ -2,9 +2,9 @@
 
 DeepSeek Harness（DSH）的 Windows 桌面悬浮小窗插件。WinForms 单 exe，无第三方运行时依赖。
 
-## 最新更新 · v1.1.2
+## 最新更新 · v1.1.3
 
-升级后，审批和提问默认留在 DSH 主界面。要恢复小窗弹出，请到 **DSH 左侧栏 → 悬浮窗 → 请求处理与模型显示** 开启「由悬浮窗接管审批和提问」。同一请求不再随轮询重建按钮。这里也可以分别关闭模型评分和价格，两个开关同时作用于主界面模型菜单和小窗。
+适配 DeepSeek Harness 0.4.0-rc.2：悬浮窗现在通过 `sessionController.state` 读取运行/空闲状态、排队消息数和待处理输入类型，旧宿主继续回退到原有状态读取方式。界面与操作不变；升级后在 DSH 中重新加载插件或重启桌面应用即可生效。上一版的请求接管、分别显示评分/价格等功能保持不变。
 
 ## 界面预览
 
@@ -32,7 +32,7 @@ DeepSeek Harness（DSH）的 Windows 桌面悬浮小窗插件。WinForms 单 exe
 ## 环境要求
 
 - Windows 10 / 11（x64），.NET Framework 4.x（系统自带）
-- DeepSeek Harness 0.3.x / 0.4.x
+- DeepSeek Harness 0.4.0-rc.2 及后续 0.4.x 预发布版本
 
 ## 安装
 
